@@ -149,7 +149,9 @@ dialog p{font-size:14px}
  .primary,.secondary{font-size:15px;min-height:48px;padding:12px 20px;gap:6px}
  #note{order:5;text-align:center}
  .dialogue{order:4;width:100%;position:static;margin:4px auto 0}
- main.chatting #note{display:none}
+ main.chatting #note,main.chatting .deck,main.chatting #hint{display:none}
+ main.chatting .stage{margin-top:49px;margin-bottom:min(12vw,58px)}
+ main.chatting .scene{width:min(56vw,250px,33svh)}
  #samples button{font-size:12px}
  .inside{padding:56px 0}.eyebrow{font-size:13px}
  p,article p{font-size:15px}

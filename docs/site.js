@@ -90,7 +90,11 @@ function demo(){
   closeChat()
   $('dialogue').hidden=false
   $('play').classList.add('chatting')
-  if(innerWidth<=760)$('dialogue').scrollIntoView({block:'nearest'})
+  if(innerWidth<=760)requestAnimationFrame(()=>{
+    const top=document.querySelector('.scene').getBoundingClientRect().top-58
+    const bottom=$('dialogue').getBoundingClientRect().bottom-innerHeight+16
+    if(top<0||bottom>0)window.scrollBy({top:Math.min(top,bottom>0?bottom:top),behavior:'instant'})
+  })
   bubble('想和我说点什么？',2200)
 }
 function connect(next){
