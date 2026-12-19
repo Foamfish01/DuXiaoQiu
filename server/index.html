@@ -7,15 +7,18 @@
 <link rel="icon" href="/static/art/icon.png">
 <link rel="stylesheet" href="/static/studio.css">
 <link rel="stylesheet" href="/static/voice.css">
+<link rel="stylesheet" href="/static/desk.css">
 <script defer src="/static/face.js"></script>
+<script defer src="/static/dial.js"></script>
 <script defer src="/static/studio.js"></script>
 <script defer src="/static/voice.js"></script>
+<script defer src="/static/desk.js"></script>
 </head>
 <body>
 <div class="shell">
 <header>
   <a class="brand" href="#home"><span class="mark"><i></i><i></i></span>笃小球</a>
-  <nav aria-label="工作区"><a href="#home">表情</a><a href="#talk">对话</a><a href="#watch">视线</a><a href="#care">提醒</a><a href="#device">设备</a></nav>
+  <nav aria-label="工作区"><a href="#home">表情</a><a href="#talk">对话</a><a href="#focus">专注</a><a href="#watch">视线</a><a href="#care">提醒</a><a href="#device">设备</a></nav>
   <a id="link" href="#device"><i></i><span id="statusText">正在连接</span><svg viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg></a>
 </header>
 <main>
@@ -30,6 +33,10 @@
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
       <input type="range" id="bright" min="5" max="100" value="100" aria-label="屏幕亮度"><output id="bv">100%</output>
     </label>
+    <div id="stageActions">
+      <button id="quietBtn" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20.5 15.5a9 9 0 0 1-12-12 9 9 0 1 0 12 12Z"/><path d="M17 3v6m-3-3h6"/></svg><span>安静熄屏</span></button>
+      <button id="miniBtn"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><rect x="11" y="11" width="8" height="6" rx="1" fill="currentColor"/></svg>桌面小窗</button>
+    </div>
   </section>
   <div class="glass">
     <section id="home">
@@ -75,6 +82,26 @@
       </div>
       <p role="alert" id="voiceError"></p>
     </section>
+    <section id="focus" hidden>
+      <div class="row"><h2>专注</h2><button class="text" id="syncTime">校准时间</button></div>
+      <div id="timerSurface">
+        <small id="timerLabel">准备专注</small>
+        <output id="timerLeft">25:00</output>
+        <div id="timerBar"><i></i></div>
+        <div id="timerHint">结束后休息 5 分钟</div>
+      </div>
+      <form id="timerSetup">
+        <div id="presets"><button type="button" data-interval="15,3">15 + 3</button><button type="button" data-interval="25,5">25 + 5</button><button type="button" data-interval="50,10">50 + 10</button></div>
+        <div class="duo"><label>专注 <input id="workMinutes" type="number" inputmode="numeric" min="1" max="99" required value="25"> 分</label>
+        <label>休息 <input id="restMinutes" type="number" inputmode="numeric" min="0" max="60" required value="5"> 分</label></div>
+        <button class="primary" id="startFocus">开始专注</button>
+      </form>
+      <div class="row" id="timerActions" hidden><button class="primary" id="togglePause">暂停</button><button id="skipWork">提前休息</button><button id="stopFocus">结束</button></div>
+      <div class="row" id="totals"><small>今日 · 本次开机</small><b id="focusTotal">0 轮　0 分钟</b></div>
+      <div class="line"></div>
+      <label class="row"><div><h3>时钟表盘</h3><small>空闲时显示时间，开始专注后自动切换</small></div><input id="clockFace" type="checkbox" role="switch"></label>
+      <p id="clockStatus" role="status"></p>
+    </section>
     <section id="watch" hidden>
       <div class="row"><h2>视线</h2><small id="owner"></small></div>
       <div class="manual">
@@ -96,12 +123,19 @@
     <section id="care" hidden>
       <div class="row"><h2>提醒</h2><button id="notify" class="text">开启桌面通知</button></div>
       <div id="reminders"></div>
-      <small>电脑服务运行时计时。提醒持续 15 秒，随后恢复之前的画面。</small>
+      <small>点「已活动」或「已喝水」从现在重新计时。专注或安静时，提醒会顺延。表情显示 15 秒，时钟和休息表盘保持原样。</small>
+      <div class="line"></div>
+      <form id="nightForm">
+        <label class="row"><div><h3>夜间安静</h3><small>按时熄屏，暂停语音和提醒，计时照常运行</small></div><input id="nightOn" type="checkbox" role="switch"></label>
+        <div class="duo" id="nightTimes"><label>开始<input id="nightFrom" type="time" value="23:00" required></label><label>结束<input id="nightTo" type="time" value="07:00" required></label></div>
+        <div class="row"><small id="nightState">未安排</small><button id="saveNight" type="submit">保存时段</button></div>
+      </form>
     </section>
     <section id="device" hidden>
       <div class="row"><h2>设备</h2><span id="mode"></span></div>
       <p id="deviceName"></p>
       <div class="actions"><button id="connBle">蓝牙</button><button id="connSerial">USB 串口</button><button id="connToggle" class="primary">重新连接</button></div>
+      <label class="row setting" id="motionRow" hidden><div><h3>晃动回应</h3><small id="motionInfo">识别到晃动后，小球会短暂露出惊喜的表情</small></div><input id="motionOn" type="checkbox" role="switch"></label>
       <label class="row setting"><div><h3>自动重连</h3><small>主动断开后暂停，方便手机接管</small></div><input id="autoReconnect" type="checkbox" role="switch"></label>
       <p id="err"></p>
       <div class="line"></div>
@@ -112,6 +146,7 @@
       <p>选择 DeskPetFirmware.ino.bin，升级完成前请保持供电。</p>
       <input id="otaFile" type="file" accept=".bin" aria-label="应用固件">
       <div class="actions"><button id="otaUploadBtn">上传固件</button><button class="primary" id="otaStartBtn" disabled>开始升级</button><button id="otaCancelBtn" hidden>取消</button></div>
+      <label class="row setting"><small>相同固件也重新写入</small><input type="checkbox" role="switch" id="rewrite"></label>
       <p id="otaFileInfo"></p><progress id="otaBar" max="100" value="0"></progress><small id="otaMsg"></small>
     </section>
   </div>

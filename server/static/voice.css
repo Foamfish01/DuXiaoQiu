@@ -29,3 +29,5 @@
 #talk #wakeHelp{font-size:12px}
 @media(min-width:761px) and (max-width:1030px){nav a{padding-inline:15px}}
 @media(max-width:410px){#micRow{gap:5px}#micRow button{padding:8px 10px;font-size:13px}#micRow label{gap:3px}}
+#voiceFeed .suggestion{display:block;line-height:1.6;text-align:left;background:#5848a4;color:white;font-size:13px;margin:9px 0 2px;padding:8px 14px;border-radius:16px;max-width:100%;white-space:normal}
+#voiceFeed .suggestion.applied{color:#366958;background:#dff2ea;opacity:1}

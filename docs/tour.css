@@ -1,0 +1,70 @@
+#playShow,.tryline,.demoTimer,.tourBar,.visit,#steps{display:flex;align-items:center;justify-content:center}
+#playShow{margin-left:auto;margin-right:26px;font-size:14px;gap:4px;color:#6354aa}
+#playShow:hover,#demoStart:hover{color:#342386}
+header nav{margin-left:auto}
+.tryline{gap:12px;margin-top:12px}
+.tryline #hint{margin:0}
+#demoStart{border-left:1px solid #c5c0dd;padding-left:12px;color:#5f50a9;font-size:13px}
+.demoTimer{border-radius:50px;background:#ffffff96;border:1px solid #fff;margin-top:min(7.1vw,95px);padding:11px 14px;gap:18px;box-shadow:0 10px 28px #3526710d}
+.demoTimer span{font-variant-numeric:tabular-nums;min-width:108px;font-size:15px}
+.demoTimer button{background:#fff;border-radius:24px;padding:9px 18px;color:#554992;font-size:14px}
+.timing .deck,.timing .tryline,.chatting .tryline{display:none}
+.tourCopy{width:100%;padding-right:8%;align-self:center}
+.tourCopy h2{font-size:clamp(36px,4.1vw,68px);text-wrap:balance;line-height:1.25;margin:20px 0 26px}
+.tourCopy p{font-size:clamp(17px,1.5vw,23px);max-width:23em;min-height:4.5em}
+.visit{gap:18px;justify-content:flex-start;margin-top:34px}
+.visit img{border-radius:15px;box-shadow:0 6px 15px #33276114}
+.visit span{font-weight:600;font-size:17px}
+.visit small{display:block;font-weight:400;margin-top:5px}
+.exhibiting .copy,.exhibiting .deck,.exhibiting .tryline,.exhibiting .scroll,.exhibiting nav,.exhibiting #playShow,.exhibiting footer,.exhibiting .inside,.exhibiting #make{display:none}
+.exhibiting #top{min-height:600px;height:100dvh;max-height:none}
+.exhibiting #play{padding:12px 0 100px}
+.exhibiting .stage{transform:translateY(-6%)}
+.exhibiting .scene{width:min(33vw,480px,49vh)}
+.exhibiting canvas{pointer-events:none}
+.exhibiting #bubble{right:-10%;top:-10%;font-size:clamp(15px,1.4vw,20px)}
+.tourBar{position:absolute;bottom:32px;left:50%;transform:translateX(-50%);gap:10px;border-radius:50px;padding:9px 14px;background:#ffffffa6;border:1px solid #fff;box-shadow:0 11px 30px #493a750d;white-space:nowrap}
+.tourBar button{font-size:14px;border-radius:22px;padding:8px 12px}
+.tourBar button:hover{background:#eeeafc}
+.tourBar #exitShow{background:#343348;color:white;padding-inline:20px}
+#steps{gap:8px;padding:0 16px}
+#steps button{width:11px;height:11px;border-radius:40px;padding:0;background:#cdcbdc}
+#steps button[aria-pressed=true]{width:24px;background:#7b69d3}
+@media(max-width:1000px){
+ #playShow{margin-right:18px}header nav{gap:24px}
+ .tourBar{bottom:16px}
+ .exhibiting .scene{min-width:250px}
+}
+@media(max-width:760px){
+ #playShow{margin-right:13px;font-size:13px}
+ .tryline{margin-top:10px}
+ #demoStart{font-size:12px}
+ .demoTimer{margin-top:60px;gap:6px}
+ .demoTimer button{padding:8px 14px}
+ .exhibiting #top{min-height:660px}
+ .exhibiting #play{justify-content:center;padding:20px 0 112px}
+ .exhibiting .tourCopy{padding:0;text-align:center}
+ .exhibiting .eyebrow{justify-content:center;font-size:12px}
+ .exhibiting .tourCopy h2{font-size:clamp(24px,6.2vw,36px);margin:12px 0}
+ .exhibiting .tourCopy p{margin:auto;font-size:14px;min-height:3.5em}
+ .exhibiting .stage{transform:none;margin-top:56px}
+ .exhibiting .scene{width:min(54vw,30dvh);min-width:166px}
+ .exhibiting .visit{display:none}
+ .exhibiting #bubble{right:-22%;top:-19%;font-size:13px;max-width:120%;width:max-content}
+ .tourBar{width:max-content;padding:6px 8px;gap:3px;bottom:19px}
+ .tourBar button,.tourBar #exitShow{padding:8px 12px;font-size:13px}
+ #steps{position:absolute;top:-24px}
+ #steps button{width:8px;height:8px}
+}
+@media(max-width:366px){
+ #playShow{margin-right:7px;font-size:12px;gap:1px}
+ .github{padding-inline:10px;gap:5px}
+ .github svg:last-child{display:none}
+}
+@media(min-width:761px) and (max-height:680px){
+ .exhibiting header{padding-top:16px}
+ .exhibiting .tourCopy h2{font-size:min(4vw,40px);margin-block:12px}
+ .exhibiting .tourCopy p{font-size:16px}
+ .visit{margin-top:10px}
+ .tourBar{bottom:14px}
+}

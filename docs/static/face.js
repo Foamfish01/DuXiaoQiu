@@ -25,12 +25,14 @@ let idleBlink
 function draw(t){
   drawHandle=0
   const s=state||{},motion=window.voiceMotion
-  const name=motion?motion.mood:(s.expr||'happy'),eyes=!!s.eyes_only&&!motion
+  const name=motion?motion.mood:s.desk?.shake?'surprised':(s.expr||'happy'),eyes=!!s.eyes_only&&!motion
   const delta=Math.min(80,t-frameTime)
   frameTime=t
   ctx.fillStyle=color
   ctx.fillRect(0,0,480,480)
   clearTimeout(idleBlink)
+  if(s.desk?.quiet)return
+  if(!motion&&window.paintDial?.(s.desk))return
   if(name==='fish'){
     if(!img('reef').naturalWidth){place('fish',240,240);return}
     place('reef',240,240)

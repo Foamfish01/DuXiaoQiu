@@ -1,0 +1,21 @@
+*{box-sizing:border-box}
+body{margin:0;width:100vw;height:100dvh;display:grid;grid-template-rows:36px 1fr 52px;align-items:center;justify-items:center;overflow:hidden;font:13px/1.4 "Segoe UI","Microsoft YaHei",sans-serif;color:#45445d;background:radial-gradient(ellipse at 58% 49%,#d4cafa99,transparent 61%),linear-gradient(145deg,#fffaf7,#eeeefa 66%,#fcf2f0)}
+header,.actions{display:flex;align-items:center;justify-content:center;gap:8px;max-width:100%}
+header{font-size:12px;color:#686682;padding-top:4px;white-space:nowrap;font-variant-numeric:tabular-nums}
+i{width:7px;height:7px;background:#9394a0;border-radius:50%}
+.online i{background:#319879;box-shadow:0 0 0 3px #31987912}
+.sphere{grid-row:2;aspect-ratio:1;width:min(83vw,calc(100dvh - 98px));border-radius:50%;position:relative;padding:0;background:linear-gradient(140deg,#fff,#b1afc4 28%,#77788a 36%,#eeedfa 58%,#898797 76%,#e5e5f7 95%);box-shadow:inset 1px 2px 4px white,0 9px 14px #28204324}
+.sphere:after{position:absolute;inset:3.5%;content:"";pointer-events:none;border-radius:50%;background:radial-gradient(ellipse 97% 65% at 37% -16%,#fffd,transparent 68%);box-shadow:inset 2px 4px 4px #2227}
+canvas{position:absolute;top:3.5%;left:3.5%;width:93%;height:93%;border-radius:50%;cursor:pointer;background:#080c18;touch-action:none}
+.actions{gap:6px;padding:0 7px}
+button{font:inherit;color:inherit;background:#ffffffa6;border:1px solid white;cursor:pointer;border-radius:50px;height:32px;padding:0 14px;white-space:nowrap}
+button:disabled{opacity:.5}
+button:hover{background:white}
+button:active{transform:scale(.96)}
+#miniClock{background:#41415c;color:white}
+#miniQuiet{display:grid;place-items:center;width:32px;padding:0}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.quiet #miniQuiet{background:#6e61ba;color:white}
+.quiet canvas{filter:brightness(.25)}
+@media(max-width:240px){button{font-size:12px;padding:0 9px}.actions{gap:3px}}
+@media(max-height:220px){body{grid-template-rows:0 1fr 42px}.sphere{width:min(83vw,calc(100dvh - 54px))}header{display:none}}

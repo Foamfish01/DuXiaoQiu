@@ -131,7 +131,8 @@ static Interaction act=Quiet;
 static uint32_t act_start=0, act_seen=0, last_sound=0, last_direct=0;
 static int talk_mood=0, voice_level=0;
 static float lip=0;
-static bool lively=true;
+static bool lively=true, reacting=false;
+static uint32_t reaction_at=0;
 static uint32_t next_look=0;
 static int look_direction=1;
 
@@ -216,6 +217,13 @@ static void paint_face(int step, uint32_t now) {
     vx=lroundf(8*sinf(t*2.1f));
     vy=lroundf(4*sinf(t*5.2f)+lip*6);
     tilt=mood==1?-5:(mood==4?4:0);
+  } else if (reacting) {
+    uint32_t ago=now-reaction_at;
+    mood=ago<720?3:4;
+    float bounce=sinf(ago*.015f)*(1.f-min(1.f,ago/1900.f));
+    vx=lroundf(13*bounce);
+    vy=lroundf(-11*fabsf(bounce));
+    tilt=lroundf(8*bounce);
   } else {
     vx=lroundf(gaze_cx*(only?.85f:.58f))+look_x;
     vy=lroundf(gaze_cy*(only?1.46f:.4f))+look_y;
@@ -338,10 +346,13 @@ static void draw_pair_cue() {
   present();
 }
 
+#include "DeskMode.h"
+
 static void render_frame(uint32_t now) {
   if (!art || !fb) return;
   if (act!=Quiet && now-act_seen>12000) release_act();
-  bool overlay=act!=Quiet;
+  if (show_dial(now)) return;
+  bool overlay=act!=Quiet || reacting;
   uint32_t elapsed=now-last_frame;
   if (!dirty && ((!overlay && blank) || elapsed<(overlay?33u:(scene_fish?33u:25u)))) return;
   float dt=min(elapsed,uint32_t(100))*.001f;
@@ -355,7 +366,7 @@ static void render_frame(uint32_t now) {
     if (!next_blink) next_blink=now+4500;
     int32_t blink_ms=(int32_t)(now-next_blink);
     if (blink_ms>=200) next_blink=now+random(3300,6500);
-    else if (blink_ms>=0 && ((overlay && act!=Thinking) || (!overlay && (expression==0 || expression==6 || expression==9))))
+    else if (blink_ms>=0 && (lively || overlay) && ((overlay && act!=Thinking) || (!overlay && (expression==0 || expression==6 || expression==9))))
       step=4-abs(blink_ms/25-4);
     if (!dirty && !overlay && !shifted && !gaze_circle && step==last_blink_step &&
         gaze_tx==gaze_cx && gaze_ty==gaze_cy) return;

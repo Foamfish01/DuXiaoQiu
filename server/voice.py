@@ -16,7 +16,11 @@ DEFAULT = dict(base="", model="", key="", wake="笃小球", prompt="", stt="", t
                voice="", remember=False)
 PROMPT = ("你是圆屏桌宠笃小球。用用户的语言自然简短地回答，适合直接朗读。"
           "根据提问和回答的情绪，在开头放一个英文表情标记，如 [happy]。可用 "
-          + "、".join(MOODS) + "。正文用纯文本，不使用表情标记，不声称执行了现实操作。")
+          + "、".join(MOODS) + "。正文用纯文本，不使用表情标记，不声称执行了现实操作。"
+          "仅在用户明确想控制桌宠时，可以在开头的表情标记内用竖线附加一个操作建议，"
+          "例如 [happy|focus:25:5] 表示专注25分钟休息5分钟。专注范围1到99，休息0到60。"
+          "另可用 bright:70（亮度5至100）、clock（时钟）、face（关闭时钟）、quiet（安静熄屏）、"
+          "pause（暂停计时）、resume（继续计时）。正文提醒用户点按钮确认。其他情况只写表情。")
 STORE = Path.home() / ".deskpet" / "voice.dpapi"
 MAX_BYTES = 6 * 1024 * 1024
 
@@ -136,6 +140,23 @@ def packet(**kw):
     return json.dumps(kw, ensure_ascii=False) + "\n"
 
 
+def suggestion(value):
+    """Return typed UI hints only. No model text is forwarded to a device."""
+    fields = value.split(":")
+    op = fields[0]
+    if op in ("clock", "face", "quiet", "pause", "resume") and len(fields) == 1:
+        return {"kind": op}
+    if not all(x.isascii() and x.isdigit() and len(x) <= 3 for x in fields[1:]):
+        return None
+    if op == "focus" and len(fields) == 3:
+        work, rest = map(int, fields[1:])
+        if 1 <= work <= 99 and 0 <= rest <= 60:
+            return {"kind": op, "work": work, "rest": rest}
+    if op == "bright" and len(fields) == 2 and 5 <= int(fields[1]) <= 100:
+        return {"kind": op, "level": int(fields[1])}
+    return None
+
+
 def answer(cfg, messages):
     pending, total, started = "", 0, False
     try:
@@ -144,11 +165,15 @@ def answer(cfg, messages):
             for chunk in fragments(response):
                 if not started:
                     pending = (pending + chunk).lstrip()
-                    if not pending or (pending.startswith("[") and "]" not in pending and len(pending) < 18):
+                    if not pending or (pending.startswith("[") and "]" not in pending and len(pending) < 40):
                         continue
                     tag, end, rest = pending[1:].partition("]")
-                    if pending.startswith("[") and end and tag in MOODS:
-                        yield packet(mood=tag)
+                    mood, _, value = tag.partition("|")
+                    if pending.startswith("[") and end and mood in MOODS:
+                        yield packet(mood=mood)
+                        hint = suggestion(value)
+                        if hint:
+                            yield packet(suggestion=hint)
                         pending = rest.lstrip()
                     chunk, started = pending, True
                 if chunk:

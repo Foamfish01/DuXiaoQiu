@@ -28,6 +28,7 @@ function motion(stage,mood){
   paintSoon()
 }
 function choose(i){
+  window.endDemoTimer?.()
   reset()
   state.expr=names[i]
   page=groups.findIndex(g=>g.includes(i))
@@ -59,7 +60,7 @@ $('nextSet').onclick=()=>{page=1-page;dock()}
 names.forEach((_,i)=>$('gallery').append(faceButton(i,true)))
 dock()
 function gaze(x,y){
-  if(window.voiceMotion)return
+  if(window.voiceMotion||state.desk||document.body.classList.contains('exhibiting'))return
   clearTimeout(resetGaze)
   point=[x,y].map(v=>Math.min(100,Math.max(-100,v)))
   paintSoon()
@@ -69,6 +70,7 @@ function move(e){
   gaze(((e.clientX-r.left)/r.width-.5)*200,((e.clientY-r.top)/r.height-.5)*200)
 }
 screenEl.onpointerdown=e=>{
+  if(state.desk||document.body.classList.contains('exhibiting'))return
   if(window.voiceMotion)reset()
   screenEl.setPointerCapture(e.pointerId)
   move(e)
@@ -82,6 +84,7 @@ screenEl.onkeydown=e=>{
   gaze(...(e.key==='Home'?arrow:arrow.map((d,i)=>point[i]+d*30)))
 }
 function closeChat(){
+  window.endDemoTimer?.()
   reset()
   $('dialogue').hidden=true
   $('play').classList.remove('chatting')
@@ -98,6 +101,7 @@ function demo(){
   bubble('想和我说点什么？',2200)
 }
 function connect(next){
+  window.endDemoTimer?.()
   pairing=false
   afterPair=next
   $('pairTitle').textContent='正在寻找模拟设备…'

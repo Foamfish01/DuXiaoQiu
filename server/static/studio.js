@@ -45,7 +45,7 @@ async function refresh(){
   }
 }
 function navigate(){
-  tab=['home','talk','watch','care','device'].includes(location.hash.slice(1))?location.hash.slice(1):'home'
+  tab=['home','talk','focus','watch','care','device'].includes(location.hash.slice(1))?location.hash.slice(1):'home'
   document.querySelectorAll('.glass section').forEach(el=>el.hidden=el.id!==tab)
   document.querySelectorAll('nav a').forEach(el=>{
     if(el.hash==='#'+tab)el.setAttribute('aria-current','page')
@@ -113,6 +113,7 @@ function render(s){
   if(!videoBusy&&cam)videoFrame()
   renderCare(s.reminders)
   renderOta(s.ota)
+  window.renderDesk?.(s)
 }
 function slider(id,v){
   const el=$(id)
@@ -226,12 +227,13 @@ function renderCare(items){
       const box=document.createElement('div')
       box.innerHTML=`<div class="line"></div><label class="row"><h3>${k==='sit'?'久坐提醒':'喝水提醒'}</h3><input id="${k}-on" type="checkbox" role="switch"></label>
       <div class="row"><span class="count" id="${k}-clock"></span><select aria-label="提醒间隔" id="${k}-minutes"></select></div>
-      <progress max="1" id="${k}-bar"></progress><div class="actions"><button id="${k}-now">立即提醒</button><button id="${k}-later">延后 10 分钟</button></div><p id="${k}-info"></p>`
+      <progress max="1" id="${k}-bar"></progress><div class="actions"><button id="${k}-now">立即提醒</button><button id="${k}-later">延后 10 分钟</button><button id="${k}-done">${k==='sit'?'已活动':'已喝水'}</button></div><p id="${k}-info"></p>`
       $('reminders').append(box)
       const path='reminders/'+k
       $(k+'-on').onchange=e=>action(path,{enabled:e.target.checked})
       $(k+'-minutes').onchange=e=>action(path,{interval:+e.target.value})
       $(k+'-now').onclick=()=>action(path+'/trigger')
+      $(k+'-done').onclick=async()=>{if(await action(path+'/done'))toast('已记录，从现在重新计时')}
       $(k+'-later').onclick=()=>action(path+'/snooze')
       for(const v of r.presets)$(k+'-minutes').add(new Option('每 '+v+' 分钟',v))
     }
@@ -239,14 +241,17 @@ function renderCare(items){
     if(![...select.options].some(opt=>+opt.value===r.interval))select.add(new Option('每 '+r.interval+' 分钟',r.interval))
     select.value=r.interval
     $(k+'-on').checked=r.enabled
-    $(k+'-later').disabled=!r.enabled
+    $(k+'-later').disabled=$(k+'-done').disabled=!r.enabled
+    $(k+'-now').disabled=!!r.hold||!state.connected
+    $(k+'-now').title=r.hold||(!state.connected?'请先连接桌宠':'')
     const n=Math.max(0,Math.ceil(r.next_in||0))
     const time=Math.floor(n/60)+' 分 '+String(n%60).padStart(2,'0')+' 秒'
-    text(k+'-clock',r.enabled?time:'已关闭')
+    text(k+'-clock',!r.enabled?'已关闭':r.hold&&n===0?'等候提醒':time)
     $(k+'-bar').value=r.enabled?Math.max(0,1-n/(r.interval*60)):0
-    text(k+'-info',r.count?'已提醒 '+r.count+' 次':'')
-    if(r.enabled)active.push([n,r.name])
-    if(seen[k]!==undefined&&r.last_trigger>seen[k]){
+    const stats=[r.hold,r.count?'已提醒 '+r.count+' 次':'',r.completed?'已完成 '+r.completed+' 次':''].filter(Boolean)
+    text(k+'-info',stats.join(' · '))
+    if(r.enabled)active.push([n,r.name,r.hold])
+    if(seen[k]!==undefined&&r.last_trigger>seen[k]&&!state.desk?.quiet&&state.desk?.p!==1){
       toast(r.desc)
       if(window.Notification&&Notification.permission==='granted')new Notification(r.name,{body:r.desc})
       if(audioCtx?.state==='running'){
@@ -260,7 +265,7 @@ function renderCare(items){
     seen[k]=r.last_trigger
   }
   const next=active.sort((a,b)=>a[0]-b[0])[0]
-  text('careInfo',next?Math.ceil(next[0]/60)+' 分钟后 · '+next[1]:'提醒已关闭')
+  text('careInfo',next?(next[0]===0?(next[2]||'即将提醒'):Math.ceil(next[0]/60)+' 分钟后')+' · '+next[1]:'提醒已关闭')
   text('notify',window.Notification&&Notification.permission==='granted'?'桌面通知已开启':'开启桌面通知')
 }
 $('notify').onclick=async()=>{
@@ -281,14 +286,15 @@ for(const id of ['connBle','connSerial','connToggle'])$(id).onclick=async()=>{
 function renderOta(o){
   const active=o.running
   for(const id of ['connBle','connSerial','connToggle'])$(id).disabled=active||busyLink
-  $('otaFile').disabled=$('otaUploadBtn').disabled=active
+  $('rewrite').disabled=$('otaFile').disabled=$('otaUploadBtn').disabled=active
   $('otaStartBtn').disabled=active||!ready||!state.connected
   $('otaCancelBtn').hidden=!active||o.phase==='checking'
   $('otaBar').value=o.pct
   text('otaStatusText',active?o.pct+'%':({done:'已完成',cancelled:'已取消',error:'升级失败'}[o.phase]||'空闲'))
   const speed=o.speed&&active?o.speed+' KB/s':''
   const eta=active&&o.eta?'约剩 '+o.eta+' 秒':o.ok&&o.elapsed?'用时 '+o.elapsed+' 秒':''
-  text('otaMsg',[o.msg,o.protocol,speed,eta].filter(Boolean).join(' · '))
+  const amount=o.saved?'少传 '+Math.round(100*o.saved/o.original)+'%':''
+  text('otaMsg',[o.msg,o.protocol,amount,speed,eta].filter(Boolean).join(' · '))
 }
 $('otaFile').onchange=()=>{ready=false;text('otaFileInfo','');renderOta(state.ota)}
 $('otaUploadBtn').onclick=async()=>{
@@ -303,7 +309,7 @@ $('otaUploadBtn').onclick=async()=>{
 }
 $('otaStartBtn').onclick=async()=>{
   if(!ready||!confirm('将升级当前设备，完成后会自动重启。请保持供电。'))return
-  if(await action('ota/start'))ready=false
+  if(await action('ota/start',{rewrite:$('rewrite').checked})){ready=false;$('rewrite').checked=false}
 }
 $('otaCancelBtn').onclick=()=>action('ota/cancel')
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){paintSoon();refresh()}})

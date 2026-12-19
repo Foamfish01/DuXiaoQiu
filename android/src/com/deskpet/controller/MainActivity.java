@@ -120,6 +120,7 @@ public class MainActivity extends Activity {
     };
     private final Runnable remTick = new Runnable() {
         public void run() {
+            tickDesk();
             tickReminders();
             ui.postDelayed(this, 1000);
         }
@@ -159,8 +160,8 @@ public class MainActivity extends Activity {
     // ============================================================
     //  UI 构建（纯代码，不依赖 XML layout）
     // ============================================================
-    private final LinearLayout[] pages = new LinearLayout[4];
-    private final Button[] tabs = new Button[4];
+    private final LinearLayout[] pages = new LinearLayout[5];
+    private final Button[] tabs = new Button[5];
     private final java.util.Map<String, Bitmap> bitmaps = new java.util.HashMap<>();
     private ScrollView scroll;
     private Button fishButton;
@@ -230,8 +231,8 @@ public class MainActivity extends Activity {
         LinearLayout nav = row();
         nav.setBackground(shape(C_CARD,Color.WHITE));
         nav.setPadding(dp(3),dp(4),dp(3),dp(4));
-        String[] names = {"表情","视线","提醒","设备"};
-        for(int i=0;i<4;i++){
+        String[] names = {"表情","视线","提醒","设备","专注"};
+        for(int i:new int[]{0,4,1,2,3}){
             final int page = i;
             tabs[i] = button(names[i],true);
             tabs[i].setMinHeight(dp(42));
@@ -290,8 +291,12 @@ public class MainActivity extends Activity {
         });
         brightness.addView(brightSeek,new LinearLayout.LayoutParams(0,dp(44),1f));
         brightness.addView(tvBrightVal,wrap());
+        quietButton=button("安静熄屏",true);
+        quietButton.setTextSize(12);
+        quietButton.setOnClickListener(v->send("DESK:QUIET:"+(quiet?0:1)));
+        brightness.addView(quietButton,wrap());
         col.addView(brightness,matchWrap());
-        for(int i=0;i<4;i++) {
+        for(int i=0;i<pages.length;i++) {
             pages[i] = card();
             col.addView(pages[i]);
         }
@@ -446,12 +451,196 @@ public class MainActivity extends Activity {
             });
             LinearLayout.LayoutParams laterParams=matchWrap();
             laterParams.topMargin=dp(8);
-            box.addView(later,laterParams);
+            LinearLayout extra=row();
+            extra.addView(later,rowWeight());
+            Button done=button("sit".equals(rm.kind)?"已活动":"已喝水",true);
+            done.setOnClickListener(v->{
+                if(!rm.enabled){toast("请先开启提醒");return;}
+                rm.nextAt=System.currentTimeMillis()+rm.interval*60000L;
+                tickReminders();
+                toast("从现在重新计时");
+            });
+            extra.addView(done,rowWeight());
+            box.addView(extra,laterParams);
             remCard.addView(box, lp);
             refreshReminderUi(rm);
         }
+        buildDeskPage(pages[4],remCard,connCard);
         updateExprHighlight();
         switchPage(0);
+    }
+
+    // 共用同一只球的时间和专注进度。手机只对两次状态回报之间的秒数插值。
+    private boolean deskReady, quiet, clockOn, motionOn, hasMotion, paused, lifeOn=true;
+    private int phase, secondsLeft, totalSecs, clockSec, workMin=25, breakMin=5;
+    private int fromMinute=-1, toMinute=-1, focusCount, focusSecs, hits, gravity;
+    private long snapshotAt, lastDeskPoll, lastClockSync;
+    private Button quietButton, clockButton, startButton, pauseButton, skipButton, stopButton;
+    private Button nightButton, disableNight, movement, durationButton, lifeButton;
+    private TextView timerStat, largeTime, dialInfo, nightText;
+    private LinearLayout presets, timerControls;
+    private static String timePair(int n) {
+        return String.format(java.util.Locale.US,"%02d:%02d",n/60,n%60);
+    }
+    private void syncTime() {
+        java.util.Calendar c=java.util.Calendar.getInstance();
+        int seconds=c.get(java.util.Calendar.HOUR_OF_DAY)*3600+c.get(java.util.Calendar.MINUTE)*60+c.get(java.util.Calendar.SECOND);
+        send("DESK:TIME:"+seconds);
+        lastClockSync=android.os.SystemClock.elapsedRealtime();
+        lastDeskPoll=lastClockSync;
+    }
+    private void readDesk(String msg) {
+        java.util.HashMap<String,Integer> data=new java.util.HashMap<>();
+        try {
+            for(String pair:msg.substring(8).split(",")){
+                String[] kv=pair.split("=");
+                if(kv.length==2)data.put(kv[0],Integer.parseInt(kv[1]));
+            }
+            for(String k:"p left full pause rest tod clock quiet a b done sec imu move mg hits shake".split(" "))
+                if(!data.containsKey(k))return;
+            if(data.get("p")<0||data.get("p")>2||data.get("left")<0||data.get("left")>5940)return;
+        } catch(RuntimeException e){return;}
+        phase=data.get("p"); secondsLeft=data.get("left"); totalSecs=data.get("full");
+        paused=data.get("pause")==1; clockSec=data.get("tod");
+        clockOn=data.get("clock")==1; quiet=data.get("quiet")==1;
+        fromMinute=data.get("a"); toMinute=data.get("b");
+        focusCount=data.get("done"); focusSecs=data.get("sec");
+        hasMotion=data.get("imu")==1; motionOn=data.get("move")==1;
+        gravity=data.get("mg"); hits=data.get("hits");
+        snapshotAt=android.os.SystemClock.elapsedRealtime();
+        deskReady=true;
+        refreshDesk();
+        faceView.invalidate();
+    }
+    private int ageSec(){
+        return (int)Math.max(0,(android.os.SystemClock.elapsedRealtime()-snapshotAt)/1000);
+    }
+    private int timeLeft(){
+        return Math.max(0,secondsLeft-(paused?0:ageSec()));
+    }
+    private int localDay(){
+        return (Math.max(0,clockSec)+ageSec())%86400;
+    }
+    private void tickDesk(){
+        if(!connected||!deskReady)return;
+        long now=android.os.SystemClock.elapsedRealtime();
+        if(!writing&&pending.isEmpty()){
+            if(now-lastClockSync>=900000)syncTime();
+            else if(now-lastDeskPoll>=(phase!=0&&timeLeft()==0?900:hasWindowFocus()?2500:12000)){
+                send("DESK");lastDeskPoll=now;
+            }
+        }
+        if(phase!=0||clockOn) {
+            updateTimerText();
+            faceView.invalidate();
+        }
+    }
+    private void updateTimerText(){
+        if(largeTime==null)return;
+        if(phase==0)largeTime.setText(timePair(workMin*60));
+        else largeTime.setText(timePair(timeLeft()));
+        String phaseText=phase==1?"专注":"休息";
+        dialInfo.setText(!deskReady?"连接新版桌宠即可同步计时":phase!=0?
+                phaseText+(paused?"已暂停":"中")+"  ·  断开蓝牙后继续计时":
+                "专注 "+workMin+" 分钟  ·  休息 "+breakMin+" 分钟");
+        if(deskReady&&quiet)tvCurExpr.setText("安静熄屏");
+        else if(deskReady&&phase!=0)tvCurExpr.setText(phaseText+(paused?"已暂停":"中"));
+        else if(deskReady&&clockOn)tvCurExpr.setText("时钟表盘");
+        else tvCurExpr.setText(eyesOnlyUi?"纯眼睛":EXPR_CN[faceView.mood]);
+    }
+    private void refreshDesk(){
+        if(largeTime==null)return;
+        boolean active=phase!=0 && deskReady;
+        updateTimerText();
+        for(Button b:new Button[]{quietButton,startButton,clockButton,nightButton,disableNight,movement,pauseButton,skipButton,stopButton,lifeButton})
+            b.setEnabled(deskReady&&connected);
+        presets.setVisibility(active?View.GONE:View.VISIBLE);
+        startButton.setVisibility(active?View.GONE:View.VISIBLE);
+        durationButton.setVisibility(active?View.GONE:View.VISIBLE);
+        timerControls.setVisibility(active?View.VISIBLE:View.GONE);
+        pauseButton.setText(paused?"继续":"暂停");
+        skipButton.setVisibility(phase==1?View.VISIBLE:View.GONE);
+        quietButton.setText(quiet?"唤醒屏幕":"安静熄屏");
+        clockButton.setText(clockOn?"关闭时钟表盘":"空闲时显示时钟");
+        timerStat.setText(deskReady?"今日开机以来   "+focusCount+" 轮  ·  "+focusSecs/60+" 分钟":"未同步");
+        nightText.setText(!deskReady?"连接后可设置夜间安静":fromMinute<0?"夜间安静未开启":
+                "安静时段   "+timePair(fromMinute)+" 至 "+(fromMinute>toMinute?"次日 ":"")+timePair(toMinute));
+        disableNight.setVisibility(fromMinute<0?View.GONE:View.VISIBLE);
+        movement.setVisibility(hasMotion?View.VISIBLE:View.GONE);
+        movement.setEnabled(hasMotion&&deskReady&&lifeOn);
+        movement.setText("晃动回应 "+(motionOn?"开":"关")+"  ·  "+String.format(java.util.Locale.US,"%.2f g",gravity/1000f)+"  ·  "+hits+" 次");
+        lifeButton.setText(lifeOn?"自然动作已开启":"自然动作已关闭");
+    }
+    private void selectMinutes(){
+        android.widget.NumberPicker fg=new android.widget.NumberPicker(this);
+        android.widget.NumberPicker bg=new android.widget.NumberPicker(this);
+        fg.setMinValue(1);fg.setMaxValue(99);fg.setValue(workMin);
+        bg.setMinValue(0);bg.setMaxValue(60);bg.setValue(breakMin);
+        LinearLayout picker=row();
+        picker.setPadding(dp(18),dp(12),dp(18),dp(5));
+        picker.addView(label("专注",14,C_SUB),wrap());picker.addView(fg,rowWeight());
+        picker.addView(label("休息",14,C_SUB),wrap());picker.addView(bg,rowWeight());
+        new android.app.AlertDialog.Builder(this).setTitle("时长（分钟）").setView(picker)
+          .setPositiveButton("应用",(dialog,which)->{
+              fg.clearFocus();bg.clearFocus();workMin=fg.getValue();breakMin=bg.getValue();refreshDesk();
+          }).setNegativeButton("取消",null).show();
+    }
+    private void selectNight(final int from) {
+        int initial=from<0?(fromMinute<0?1380:fromMinute):(toMinute<0?420:toMinute);
+        android.app.TimePickerDialog picker=new android.app.TimePickerDialog(this,(view,hour,min)->{
+            int minutes=hour*60+min;
+            if(from<0)selectNight(minutes);
+            else if(from==minutes)toast("开始和结束时间要不同");
+            else send("DESK:NIGHT:"+from+":"+minutes);
+        },initial/60,initial%60,true);
+        picker.setTitle(from<0?"开始安静":"恢复显示");
+        picker.show();
+    }
+    private void buildDeskPage(LinearLayout focus,LinearLayout care,LinearLayout device){
+        focus.addView(section("专注"));
+        dialInfo=label("",14,C_SUB);dialInfo.setGravity(Gravity.CENTER);
+        focus.addView(dialInfo,matchWrap());
+        largeTime=label("",46,C_TXT);largeTime.setGravity(Gravity.CENTER);
+        largeTime.setTypeface(Typeface.DEFAULT_BOLD);largeTime.setPadding(0,dp(4),0,dp(9));
+        focus.addView(largeTime,matchWrap());
+        presets=row();
+        for(final int[] pair:new int[][]{{15,3},{25,5},{50,10}}){
+            Button b=button(pair[0]+" + "+pair[1],true);
+            b.setOnClickListener(v->{workMin=pair[0];breakMin=pair[1];refreshDesk();});
+            presets.addView(b,rowWeight());
+        }
+        focus.addView(presets,matchWrap());
+        durationButton=button("自定义时长",true);
+        durationButton.setOnClickListener(v->selectMinutes());
+        focus.addView(durationButton,matchWrap());
+        startButton=button("开始专注",false);
+        startButton.setOnClickListener(v->send("DESK:START:"+workMin*60+":"+breakMin*60));
+        focus.addView(startButton,matchWrap());
+        timerControls=row();
+        pauseButton=button("暂停",false);skipButton=button("提前休息",true);stopButton=button("结束",true);
+        pauseButton.setOnClickListener(v->send(paused?"DESK:RESUME":"DESK:PAUSE"));
+        skipButton.setOnClickListener(v->send("DESK:SKIP"));
+        stopButton.setOnClickListener(v->send("DESK:STOP"));
+        for(Button b:new Button[]{pauseButton,skipButton,stopButton})timerControls.addView(b,rowWeight());
+        focus.addView(timerControls,matchWrap());
+        timerStat=label("",13,C_SUB);timerStat.setGravity(Gravity.CENTER);
+        timerStat.setPadding(0,dp(13),0,dp(14));focus.addView(timerStat,matchWrap());
+        clockButton=button("空闲时显示时钟",true);
+        clockButton.setOnClickListener(v->send("DESK:CLOCK:"+(clockOn?0:1)));
+        focus.addView(clockButton,matchWrap());
+        nightText=label("",14,C_TXT);nightText.setPadding(0,dp(20),0,dp(9));
+        care.addView(nightText,matchWrap());
+        LinearLayout hours=row();
+        nightButton=button("设置时段",true);disableNight=button("关闭定时",true);
+        nightButton.setOnClickListener(v->selectNight(-1));
+        disableNight.setOnClickListener(v->send("DESK:NIGHT:OFF"));
+        hours.addView(nightButton,rowWeight()); hours.addView(disableNight,rowWeight());
+        care.addView(hours,matchWrap());
+        movement=button("",true);
+        movement.setOnClickListener(v->send("DESK:MOVE:"+(motionOn?0:1)));
+        lifeButton=button("",true);lifeButton.setOnClickListener(v->send("LIFE:"+(lifeOn?0:1)));
+        device.addView(lifeButton,matchWrap());device.addView(movement,matchWrap());
+        refreshDesk();
     }
 
     private LinearLayout card() {
@@ -709,6 +898,7 @@ public class MainActivity extends Activity {
                 }
                 ui.post(new Runnable() {
                     public void run() {
+                        clearDesk();
                         tvStatusText.setText("未连接");
                         tvStatusText.setTextColor(C_SUB);
                         btnConnect.setText("扫描连接桌宠");
@@ -756,6 +946,7 @@ public class MainActivity extends Activity {
                 log("已连接 DeskPet");
                 send("PING");
                 send("STATUS");
+                syncTime();
             });
         }
 
@@ -778,6 +969,8 @@ public class MainActivity extends Activity {
             if(g!=gatt)return;
             String resp = new String(c.getValue());
             final String r = resp;
+            if(r.startsWith("OK:DESK:")){ui.post(()->{if(g==gatt)readDesk(r);});return;}
+            if(r.startsWith("OK:LIFE:"))ui.post(()->{lifeOn=r.endsWith(":1");refreshDesk();});
             if(r.startsWith("ERR:")) log("设备返回 "+r);
             if(r.startsWith("OK:EYESONLY:"))ui.post(()->{eyesOnlyUi=r.endsWith(":1");refreshEyesButton();if(fishOn)send("STATUS");});
             if(r.startsWith("OK:GAZE:"))ui.post(()->{faceView.circle=r.endsWith(":CIRCLE");faceView.invalidate();if(fishOn)send("STATUS");});
@@ -821,9 +1014,17 @@ public class MainActivity extends Activity {
         if (was && !isFinishing()) log("已断开连接，蓝牙已让出（电脑网页在手动重连后即可连上）");
     }
 
+    private void clearDesk(){
+        deskReady=false; phase=0; clockOn=false; quiet=false; hasMotion=false;
+        paused=false; fromMinute=-1; toMinute=-1;
+        refreshDesk();
+        faceView.invalidate();
+    }
+
     private void resetConnUi() {
         ui.post(new Runnable() {
             public void run() {
+                clearDesk();
                 tvStatusText.setText("未连接");
                 tvStatusText.setTextColor(C_SUB);
                 btnConnect.setText("扫描连接桌宠");
@@ -899,6 +1100,7 @@ public class MainActivity extends Activity {
             tvCurExpr.setText(eyesOnlyUi?"纯眼睛":EXPR_CN[i]);
             faceView.circle=false;
             faceView.setMood(i);
+            if(deskReady)updateTimerText();
             fishButton.setText(fishOn?"回到表情":"鱼缸");
             updateExprHighlight();
             break;
@@ -940,6 +1142,7 @@ public class MainActivity extends Activity {
                 if (eq <= 0) continue;
                 String k = kv.substring(0, eq).trim(), v = kv.substring(eq + 1).trim();
                 if ("expr".equals(k)) expr = v;
+                else if ("life".equals(k)) lifeOn="1".equals(v);
                 else if ("scene".equals(k)) scene = v;
                 else if ("bright".equals(k)) bright = Integer.parseInt(v);
                 else if ("eyes".equals(k)) eyes = Integer.parseInt(v);
@@ -984,35 +1187,51 @@ public class MainActivity extends Activity {
         }
     }
 
+    private long nextNotificationAt;
+
+    private String blockedReminder() {
+        if (deskReady && quiet) return "安静模式中";
+        if (deskReady && phase == 1) return "专注中";
+        if (android.os.SystemClock.elapsedRealtime() < nextNotificationAt) return "上一条提醒展示中";
+        return null;
+    }
+
     private void tickReminders() {
         long now = System.currentTimeMillis();
+        Reminder first = null;
         for (Reminder rm : reminders) {
-            if (rm.tvCount == null) continue;
-            if (!rm.enabled) continue;
-            long remain = Math.max(0, (rm.nextAt - now) / 1000L);
-            if (remain <= 0) {
-                rm.nextAt = now + rm.interval * 60000L;
-                triggerReminder(rm);
-                remain = rm.interval * 60L;
-            }
-            long m = remain / 60, sec = remain % 60;
-            rm.tvCount.setText(String.format("下次 %d:%02d 后", m, sec));
+            if (rm.enabled && rm.tvCount != null && now >= rm.nextAt &&
+                (first == null || rm.nextAt < first.nextAt)) first = rm;
+        }
+        if (first != null && blockedReminder() == null) {
+            first.nextAt = now + first.interval * 60000L;
+            triggerReminder(first);
+        }
+        for (Reminder rm : reminders) {
+            if (rm.tvCount == null || !rm.enabled) continue;
+            long remain = Math.max(0, (rm.nextAt - now + 999) / 1000L);
+            String next = remain == 0 ? "等待提醒 · " + blockedReminder()
+                : String.format("下次 %d:%02d 后", remain / 60, remain % 60);
+            rm.tvCount.setText(next);
             rm.tvCount.setTextColor(C_ACCENT);
         }
     }
 
     private void triggerReminder(Reminder rm) {
+        String hold = blockedReminder();
+        if (hold != null) { toast(hold); return; }
+        nextNotificationAt = android.os.SystemClock.elapsedRealtime() + 18000;
+        toast(rm.name + " · " + rm.desc);
+        vibrate();
+        showNotification(rm.name, rm.desc);
+        log("提醒 " + rm.name);
+        if (!connected || (deskReady && (clockOn || phase != 0))) return;
         final String prevExpr = curExpr;
         final boolean wasEyes = eyesOnlyUi;
         final boolean wasFish = fishOn;
         final int gen = ++remGen;
-        String expr = "sit".equals(rm.kind) ? "stretch" : "drink";
-        if(connected){send("EYESONLY:0"); send("EXPR:" + expr); }
-        toast("⏰ " + rm.name + "：" + rm.desc);
-        vibrate();
-        showNotification(rm.name, rm.desc);
-        log("提醒 "+rm.name);
-        if(!connected)return;
+        send("EYESONLY:0");
+        send("EXPR:" + ("sit".equals(rm.kind) ? "stretch" : "drink"));
         ui.postDelayed(new Runnable() {
             public void run() {
                 if (gen != remGen || !connected) return;
@@ -1088,6 +1307,66 @@ public class MainActivity extends Activity {
     private class FaceView extends View {
         private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
         private final android.graphics.Path clip=new android.graphics.Path();
+        private final Paint dialPaint=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
+        private final android.graphics.Rect digitRect=new android.graphics.Rect();
+        private final RectF digitBox=new RectF(),dialRect=new RectF(24,24,456,456);
+        private void digit(Canvas c,int number,int x){
+            digitRect.set(number*64,0,number*64+64,96);
+            digitBox.set(x,200,x+64,296);
+            c.drawBitmap(asset("dial"),digitRect,digitBox,dialPaint);
+        }
+        private void drawDeskDial(Canvas c){
+            boolean clock=phase==0,rest=phase==2;
+            int seconds=clock?localDay():timeLeft();
+            int a=clock?seconds/3600:seconds/60,b=clock?seconds/60%60:seconds%60;
+            int accent=paused?0xffffdf9c:rest?0xff74dfcf:0xffb5a6ff;
+            float pct=clock?(seconds%60)/60f:seconds/(float)Math.max(1,totalSecs);
+            Paint pen=dialPaint;
+            pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(9);
+            pen.setStrokeCap(Paint.Cap.ROUND);
+            pen.setColor(0xff20243b);c.drawCircle(240,240,216,pen);
+            pen.setColor(accent);c.drawArc(dialRect,-90,360*pct,false,pen);
+            pen.setStyle(Paint.Style.FILL);
+            c.drawCircle(240+216*(float)Math.sin(pct*Math.PI*2),240-216*(float)Math.cos(pct*Math.PI*2),9,pen);
+            for(int j=0;j<12;j++){
+                float dx=(float)Math.sin(j*Math.PI/6),dy=(float)Math.cos(j*Math.PI/6);
+                pen.setColor(0xff7b7a92);c.drawCircle(240+196*dx,240+196*dy,3,pen);
+                if(clock){pen.setColor(accent);c.drawCircle(240+24*dx,352+24*dy,3,pen);}
+            }
+            for(int sign=-1;sign<=1;sign+=2){
+                int cx=240+sign*48;
+                pen.setColor(Color.WHITE);pen.setStrokeWidth(15);
+                if(rest||paused){
+                    pen.setStrokeWidth(9);
+                    c.drawLine(cx-11,124,cx,128,pen);c.drawLine(cx,128,cx+11,124,pen);
+                } else c.drawLine(cx,108,cx,129,pen);
+                pen.setColor(0xffff73ac);pen.setStrokeWidth(7);
+                c.drawLine(235+sign*71,146,245+sign*71,146,pen);
+            }
+            pen.setStyle(Paint.Style.STROKE);pen.setColor(Color.WHITE);
+            c.drawArc(219,121,261,156,24,132,false,pen);
+            pen.setStyle(Paint.Style.FILL);
+            digit(c,a/10,83);digit(c,a%10,152);digit(c,b/10,264);digit(c,b%10,333);
+            pen.setColor(accent);c.drawCircle(240,232,7,pen);c.drawCircle(240,264,7,pen);
+            pen.setStrokeWidth(paused?11:5);
+            if(paused){
+                c.drawLine(230,338,230,366,pen);c.drawLine(250,338,250,366,pen);
+            } else if(clock){
+                c.drawLine(240,339,240,352,pen);c.drawLine(240,352,250,358,pen);
+            } else if(rest){
+                pen.setStyle(Paint.Style.STROKE);
+                c.drawRoundRect(217,345,255,369,6,6,pen);
+                c.drawArc(249,349,266,362,-85,170,false,pen);
+                c.drawLine(228,328,226,336,pen);c.drawLine(242,328,240,336,pen);
+            } else {
+                for(int sign=-1;sign<=1;sign+=2){
+                    int edge=240+26*sign;
+                    c.drawLine(240,340,edge,334,pen);c.drawLine(edge,334,edge,363,pen);
+                    c.drawLine(240,369,edge,363,pen);
+                }
+                c.drawLine(240,340,240,369,pen);
+            }
+        }
         private final Shader rim=new android.graphics.LinearGradient(0,0,400,480,
                 new int[]{0xffffffff,0xff858598,0xfff7f7ff,0xffa5a4b8},null,Shader.TileMode.CLAMP);
         private final Shader shine=new android.graphics.RadialGradient(150,-140,324,
@@ -1130,7 +1409,9 @@ public class MainActivity extends Activity {
             float tx=circle?(float)Math.sin(time/1.4f)*70:gazeX;
             float ty=circle?(float)Math.cos(time/1.75f)*45:gazeY;
             x+=(tx-x)*.26f;y+=(ty-y)*.26f;
-            if(mood==10){
+            if(deskReady && quiet){cv.restore();return;}
+            if(deskReady && (phase!=0||clockOn)) drawDeskDial(cv);
+            else if(mood==10){
                 layer(cv,"reef",240,240,false);
                 for(int i=0;i<fish.length;i++){
                     float phase=time*(i<5?6.4f:10f)+i;
@@ -1162,7 +1443,7 @@ public class MainActivity extends Activity {
             cv.drawCircle(240,240,240,paint);
             paint.setShader(null);
             cv.restore();
-            if(circle||Math.abs(x-tx)>.5f||Math.abs(y-ty)>.5f)postInvalidateOnAnimation();
+            if(!(deskReady&&(phase!=0||clockOn))&&(circle||Math.abs(x-tx)>.5f||Math.abs(y-ty)>.5f))postInvalidateOnAnimation();
         }
     }
 

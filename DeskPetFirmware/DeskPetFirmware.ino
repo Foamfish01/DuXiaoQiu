@@ -124,6 +124,7 @@ static String ota_flush(void) {
 }
 
 #include "PetDisplay.h"
+#include "OtaBlocks.h"
 
 // ---------- 统一命令处理 ----------
 static String exec_command(const String &cmd) {
@@ -140,10 +141,16 @@ static String exec_command(const String &cmd) {
     frame_max=0;
     return r;
   }
-  if (cmd == "OTACAPS") return "OTACAPS:B2";
+  if (cmd == "OTACAPS") return "OTACAPS:B2";  // Older hosts continue to use B2.
+  if (cmd == "OTAMETA" && !ota_active)
+    return "OK:OTAMETA:Z3:" + ESP.getSketchMD5();
   if (ota_active && !cmd.startsWith("OTA") && cmd != "STATUS" && cmd != "PING")
     return "ERR:OTA_BUSY";
-  if (cmd.startsWith("ACT:")) return act_command(cmd);
+  if (cmd=="DESK" || cmd.startsWith("DESK:")) return desk_command(cmd);
+  if (cmd.startsWith("ACT:")) {
+    if (desk.quiet && cmd!="ACT:OFF") return "ERR:QUIET";
+    return act_command(cmd);
+  }
   if (cmd=="LIFE:1" || cmd=="LIFE:0") {
     lively=cmd.endsWith("1");
     dirty=true;
@@ -218,7 +225,7 @@ static String exec_command(const String &cmd) {
     int v = cmd.substring(7).toInt();
     if (v < 0) v = 0; if (v > 100) v = 100;
     cur_bright = v;
-    Set_Backlight(v);
+    if (!desk.quiet) Set_Backlight(v);
     return "OK:BRIGHT:" + String(v);
   }
 
@@ -277,9 +284,14 @@ static String exec_command(const String &cmd) {
     md5.trim();
     if (sz == 0 || sz > 3 * 1024 * 1024) return "ERR:OTABEGIN:SIZE";
     if (md5.length() != 32 || !ota_isHex(md5)) return "ERR:OTABEGIN:MD5";
+    String format=c2<0?String(""):rest.substring(c2+1);
+    bool packed=format.startsWith("Z3:");
+    size_t original=packed?(size_t)format.substring(3).toInt():sz;
+    if (original<1024 || original>3*1024*1024 || (packed && sz>=original)) return "ERR:OTABEGIN:SIZE";
     if (Update.isRunning()) Update.abort();
-    ota_active = false;
-    ota_binary = c2 >= 0 && rest.substring(c2+1) == "B2";
+    ota_active=false;
+    if (!ota_blocks.begin(original,packed)) return "ERR:OTABEGIN:MEM";
+    ota_binary=packed || format=="B2";
     ota_err = "";
     ota_got = 0;
     ota_size = sz;
@@ -289,7 +301,7 @@ static String exec_command(const String &cmd) {
       if (ck >= 16 && ck <= 500) ota_chunk = ck;
     }
     strncpy(ota_md5, md5.c_str(), 32); ota_md5[32] = 0;
-    if (!Update.begin(sz)) {
+    if (!Update.begin(original)) {
       ota_err = String(Update.errorString());
       return "ERR:OTABEGIN:" + ota_err;
     }
@@ -335,6 +347,7 @@ static String exec_command(const String &cmd) {
       ota_got += w;
     }
     if (ota_got != ota_size) return "ERR:OTAEND:SHORT:" + String(ota_got) + "/" + String(ota_size);
+    if (!ota_blocks.complete()) return "ERR:OTAEND:BLOCKS";
     if (!Update.end(false)) {
       ota_err = String(Update.errorString());
       ota_active = false;
@@ -384,14 +397,14 @@ class BleRxCB : public BLECharacteristicCallbacks {
 static void drain_ble() {
   RxPacket p;
   for (int i=0; i<16 && rx_queue && xQueueReceive(rx_queue,&p,0)==pdTRUE; ++i) {
-    if (p.data[0]==0xf2) {
-      if (!ota_active || !ota_binary || p.len<=4) continue;
+    if (p.data[0]==0xf2 || p.data[0]==0xf3) {
+      if (!ota_active || !ota_binary || p.len<=4 || (p.data[0]==0xf3)!=ota_blocks.packed) continue;
       size_t offset=p.data[1] | (p.data[2]<<8) | (p.data[3]<<16);
       size_t len=p.len-4;
       if (offset!=ota_got || offset+len>ota_size) continue;
       ota_last_rx=millis();
-      if (Update.write(p.data+4,len)!=len) {
-        ota_err=String(Update.errorString());
+      if (!ota_blocks.feed(p.data+4,len)) {
+        ota_err=ota_blocks.packed?"BAD_BLOCK":String(Update.errorString());
         Update.abort(); ota_active=false;
       } else ota_got+=len;
       continue;
@@ -406,7 +419,8 @@ static void drain_ble() {
 }
 
 static void ble_init() {
-  rx_queue=xQueueCreate(18,sizeof(RxPacket));
+  rx_queue=xQueueCreate(28,sizeof(RxPacket));
+  if(!rx_queue)rx_queue=xQueueCreate(18,sizeof(RxPacket));
   if (!rx_queue) { Serial.println("ERR:BLE_QUEUE"); return; }
   BLEDevice::init(BLE_NAME);
   BLEDevice::setMTU(517);   // 请求最大 MTU，OTA 传固件更快（普通命令无影响）
@@ -489,7 +503,13 @@ static void poll_button() {
       Serial.println("BTN:DOWN");
     } else {                           // 松开
       Serial.println("BTN:UP " + String(now - press_at) + "ms");
-      if (!long_fired && now - press_at < 2500) btn_pair_action();
+      if (!long_fired && !ota_active && now-press_at<2500) {
+        if (now-press_at>=800) {
+          desk.quiet=!desk.quiet;
+          apply_dark();
+          Serial.println(desk_state());
+        } else btn_pair_action();
+      }
     }
   }
   if (stable == LOW && !long_fired && now - press_at >= 2500) {
@@ -521,6 +541,7 @@ void setup() {
   if (!fb) { Serial.println("ERR:FB_MEM"); return; }
   if (!LCD_GetFrameBufferAt(1)) Serial.println("WARN:FB_SINGLE");
 
+  init_companion();
   SD_Init();
   Serial.print("SD:");
   Serial.println(SD_MMC.cardType() == CARD_NONE ? "NONE" : "OK");
@@ -590,6 +611,7 @@ void loop() {
       Serial.println();
     } else if (cmd.length()) Serial.println(exec_command(cmd));
   }
+  companion_tick(millis());
   if (!ota_active && !pair_cue_active && !ota_reboot_pending) render_frame(millis());
   delay(1);
 }

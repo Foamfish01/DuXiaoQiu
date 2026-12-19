@@ -12,7 +12,10 @@
 <link rel="icon" href="static/art/icon.png">
 <link rel="stylesheet" href="site.css">
 <script defer src="static/face.js"></script>
+<script defer src="static/dial.js"></script>
 <script defer src="site.js"></script>
+<script defer src="tour.js"></script>
+<link rel="stylesheet" href="tour.css">
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -27,6 +30,7 @@
 <header class="wrap">
   <a class="brand" href="#top"><span class="mark"><i></i><i></i></span>笃小球</a>
   <nav><a href="#play">在线体验</a><a href="#inside">认识小球</a><a href="#make">动手制作</a></nav>
+  <button id="playShow" title="适合现场展示的循环演示"><svg viewBox="0 0 24 24"><path d="M7 4L20 12 7 20Z" fill="currentColor" stroke="none"/></svg>自动展播</button>
   <a class="github" href="https://github.com/Foamfish01/DuXiaoQiu"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
 </header>
 <main class="wrap" id="play">
@@ -39,6 +43,19 @@
       <button id="chatBtn" class="secondary"><svg><use href="#chat"/></svg>聊一句</button>
     </div>
     <small id="note" role="status">浏览器模拟体验，无需硬件和麦克风。</small>
+  </div>
+  <div class="tourCopy" hidden>
+    <div class="eyebrow"><i></i><span id="chapter">模拟演示</span></div>
+    <h2 id="sceneTitle"></h2>
+    <p id="sceneText"></p>
+    <div class="visit"><img src="try.svg" alt="打开笃小球在线体验的二维码" width="98" height="98"><span>扫码，和我打个招呼<small>无需硬件 · 打开就能玩</small></span></div>
+  </div>
+  <div class="tourBar" hidden>
+    <button id="prevScene" aria-label="上一幕">←</button>
+    <button id="pauseScene">暂停</button>
+    <button id="nextScene" aria-label="下一幕">→</button>
+    <div id="steps" aria-label="演示进度"></div>
+    <button id="fullShow">全屏</button><button id="exitShow">退出</button>
   </div>
   <div class="stage">
     <div class="scene">
@@ -53,7 +70,8 @@
       <div id="faces" aria-label="选择表情"></div>
       <button id="nextSet" aria-label="下一组表情" title="下一组表情"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
     </div>
-    <div id="hint">轻点切换表情，拖动小球试试</div>
+    <div class="demoTimer" hidden><button id="demoPause">暂停</button><span id="demoTime"></span><button id="demoStop">结束</button></div>
+    <div class="tryline"><span id="hint">轻点换表情，拖动视线</span><button id="demoStart">体验专注钟</button></div>
   </div>
   <div class="dialogue" id="dialogue" hidden>
     <div><b>选一句话，看看它的反应</b><button id="endChat" aria-label="关闭对话"><svg><use href="#close"/></svg></button></div>
@@ -78,7 +96,8 @@
   <div><div class="eyebrow"><i></i> 代码与硬件</div>
   <h2>把小球带上桌。</h2>
   <p>从电脑模拟器开始，或把它装进一块 480 × 480 的 ESP32-S3 圆屏。电脑控制台和安卓遥控器都通过蓝牙连接实物。</p>
-  <a class="primary" href="https://github.com/Foamfish01/DuXiaoQiu#readme"><svg><use href="#github"/></svg>查看源码与制作指南 <svg><use href="#arrow"/></svg></a></div>
+  <a class="primary" href="https://github.com/Foamfish01/DuXiaoQiu#readme"><svg><use href="#github"/></svg>查看源码与制作指南 <svg><use href="#arrow"/></svg></a>
+  <a id="portable" href="offline.html" download="笃小球离线体验.html">下载离线体验版 ↓</a></div>
   <div class="diagram" aria-label="圆屏、表情图层和控制器的分解示意图">
     <div class="disc board"></div><div class="disc light"></div><div class="disc face"><img src="static/art/happy.png" alt=""></div>
   </div>

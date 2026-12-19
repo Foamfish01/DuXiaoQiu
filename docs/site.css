@@ -166,3 +166,5 @@ dialog p{font-size:14px}
  #samples{gap:3px}#samples button{padding:6px}#gallery button{font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}*,*:after{animation:none!important;transition:none!important}}
+#portable{display:inline-block;margin:17px 5px 0;color:var(--violet);font-size:14px;font-weight:550}
+#portable:hover{text-decoration:underline;text-underline-offset:4px}

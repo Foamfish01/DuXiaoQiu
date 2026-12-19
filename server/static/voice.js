@@ -1,6 +1,12 @@
 'use strict'
 ;(()=>{
   let config={}, history=[], turn=null, continuous=false, nextTimer, context, armed=false
+  let silent=false
+  const miniChannel=window.BroadcastChannel?new BroadcastChannel('deskpet-movement'):null
+  function mirror(){
+    const m=window.voiceMotion
+    miniChannel?.postMessage(m?{...m,age:performance.now()-m.since}:null)
+  }
   let commands=Promise.resolve(), levelPending=false, silenceCount=0
   const fields=['base','model','wake','prompt','stt','tts','voice']
   const feed=$('voiceFeed'), room=$('voiceRoom'), settings=$('voiceSettings')
@@ -21,7 +27,7 @@
     const box=document.createElement('div')
     box.className='intro'
     box.innerHTML='<img src="/static/art/happy.png" alt=""><h3>今天想聊点什么？</h3><small></small>'
-    box.lastChild.textContent=config.ready?'按「说一句」直接提问，也可以打字。':'先填写服务商的 API 地址、模型名和密钥。'
+    box.lastChild.textContent=config.ready?'试试说「我想专注 25 分钟」。如有操作建议，点按钮才会执行。':'先填写服务商的 API 地址、模型名和密钥。'
     if(!config.ready){
       const setup=document.createElement('button')
       setup.textContent='配置 API'
@@ -70,15 +76,16 @@
   }
   function controls(){
     const active=!!turn||continuous
-    $('micBtn').disabled=active||!config.ready
+    $('micBtn').disabled=active||silent||!config.ready
     $('loopBtn').hidden=active
-    $('loopBtn').disabled=!config.ready
+    $('loopBtn').disabled=silent||!config.ready
     $('stopTalk').hidden=!active
     $('sendQuestion').disabled=!config.ready
-    $('readAloud').disabled=active
+    $('readAloud').disabled=active||silent
     text('micText',continuous?'连续唤醒':'说一句')
   }
   function command(t,stage,extra={}){
+    if(silent&&stage!=='off')return
     if(!state?.connected||state.paused||state.mode==='wifi')return
     if(stage==='level'&&levelPending)return
     if(stage==='level')levelPending=true
@@ -92,6 +99,7 @@
     alive(t)
     const label={listen:'正在听',think:'思考中',speak:labels[mood]+' · 回应中'}[phase]
     window.voiceMotion={stage:phase,mood,level:0,label,since:performance.now()}
+    mirror()
     text('curBig',label)
     status(phase==='listen'&&continuous?(armed?'请继续说':'等待「'+config.wake+'」'):label)
     command(t,phase,{mood})
@@ -113,6 +121,7 @@
     t.controller.abort()
     command(t,'off')
     window.voiceMotion=null
+    mirror()
     if(state)render(state)
     paintSoon()
     controls()
@@ -124,6 +133,13 @@
     clearTimeout(nextTimer)
     if(turn)finish(turn,false)
     controls()
+  }
+  window.voiceQuiet=on=>{
+    if(on===silent)return
+    silent=on
+    if(on)stop()
+    controls()
+    status(on?'安静中 · 仅文字对话':config.ready?config.model:'尚未配置')
   }
   window.endTalk=stop
   $('stopTalk').onclick=stop
@@ -163,6 +179,7 @@
         level=(.52+.42*Math.sin(time*.023))*(.68+.32*Math.sin(time*.011))
       }
       window.voiceMotion.level=level
+      mirror()
       paintSoon()
       command(t,'level',{level:Math.round(level*100)})
     }
@@ -172,6 +189,7 @@
       clearInterval(timer)
       if(turn===t){
         window.voiceMotion.level=0
+        mirror()
         command(t,'level',{level:0})
         paintSoon()
       }
@@ -268,15 +286,55 @@
     if(/水|渴/.test(words))return 'drink'
     return 'happy'
   }
+  function addSuggestion(line,hint){
+    const {kind,work,rest,level}=hint
+    const inRange=(n,lo,hi)=>Number.isInteger(n)&&n>=lo&&n<=hi
+    let label, api='desk', data={}
+    if(kind==='focus'&&inRange(work,1,99)&&inRange(rest,0,60)){
+      label='开始专注 '+work+' 分钟'+(rest?' · 休息 '+rest+' 分钟':'')
+      data={action:'start',seconds:work*60,rest:rest*60}
+    }else if(kind==='bright'&&inRange(level,5,100)){
+      label='亮度调至 '+level+'%'
+      api='brightness/'+level
+    }else if(kind==='pause'||kind==='resume'){
+      label=kind==='pause'?'暂停计时':'继续计时'
+      data={action:kind}
+    }else if(kind==='clock'||kind==='face'){
+      label=kind==='clock'?'开启时钟表盘':'关闭时钟表盘'
+      data={action:'clock',enabled:kind==='clock'}
+    }else if(kind==='quiet'){
+      label='安静熄屏'
+      data={action:'quiet',enabled:true}
+    }else return
+    const button=document.createElement('button')
+    button.className='suggestion'
+    button.type='button'
+    button.textContent=label
+    button.onclick=async()=>{
+      if(!state?.connected)return toast('请先连接桌宠')
+      if(state.ota?.running)return toast('升级期间暂时不能操作')
+      if(api==='desk'&&!state.desk?.available)return toast('请检查连接和固件版本')
+      if((kind==='pause'||kind==='resume')&&(!state.desk?.p||!!state.desk.pause===(kind==='pause')))
+        return toast('当前计时状态已改变')
+      stop()
+      button.disabled=true
+      const result=await action(api,data)
+      if(!result){button.disabled=false;return}
+      button.textContent='已确认 · '+label
+      button.classList.add('applied')
+    }
+    line.append(button)
+  }
   async function ask(t,words){
+    feed.querySelectorAll('button.suggestion:not(.applied)').forEach(b=>b.remove())
     const question={role:'user',content:words}
     message(words,true)
     stage(t,'think','neutral')
     t.mood=moodFor(words)
     const res=await post(t,'chat',{messages:[...history.slice(-12),question]})
     const reader=res.body.pipeThrough(new TextDecoderStream()).getReader()
-    const enqueue=voiceQueue(t), read=$('readAloud').checked
-    let raw='',full='',line,complete=false
+    const enqueue=voiceQueue(t), read=!silent&&$('readAloud').checked
+    let raw='',full='',line,complete=false,hint=null
     while(true){
       const {done,value}=await reader.read()
       alive(t)
@@ -288,6 +346,7 @@
         const item=JSON.parse(part)
         if(item.error)throw Error(item.error)
         if(item.done)complete=true
+        if(item.suggestion)hint=item.suggestion
         if(names.includes(item.mood))t.mood=item.mood
         if(!item.text)continue
         if(!line)line=message('')
@@ -305,12 +364,14 @@
     replay.className='text replay'
     const mood=t.mood
     replay.onclick=async()=>{
+      if(silent){warn("安静模式中，唤醒屏幕后可重播");return}
       stop()
       const repeat=begin()
       repeat.mood=mood
       try{unlock();await voiceQueue(repeat)(full,true);finish(repeat)}
       catch(e){fail(repeat,e)}
     }
+    if(hint)addSuggestion(line,hint)
     line.append(replay)
     feed.scrollTop=feed.scrollHeight
     if(read)await enqueue('',true)

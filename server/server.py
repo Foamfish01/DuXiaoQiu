@@ -22,6 +22,7 @@ import time
 import urllib.parse
 import urllib.request
 import webbrowser
+import zlib
 
 import serial
 from serial.tools import list_ports
@@ -37,6 +38,7 @@ except Exception as _e:
 
 from mouse_follower import MouseFollower
 import voice
+from desk import Desk
 from agent_state import AgentState
 from reminders import ReminderManager, KINDS as REMINDER_KINDS
 
@@ -432,7 +434,17 @@ def cmd_ble(text, timeout=3):
         _ble_lock.release()
 
 
-async def _binary_window(data, start, window):
+def pack_firmware(data):
+    """Z3 线上格式为多组小端长度和独立 zlib 块，固件校验仍针对原始应用。"""
+    wire = bytearray()
+    for i in range(0, len(data), 16384):
+        block = zlib.compress(data[i:i+16384], 5)
+        wire.extend(len(block).to_bytes(2, "little"))
+        wire.extend(block)
+    return bytes(wire)
+
+
+async def _binary_window(data, start, window, packed=False):
     """每批只等一次应用层确认。按板上偏移补发，不以本地写入成功代替刷写成功。"""
     fast = "write-without-response" in ble_rx.properties
     capacity = min(ble_client.mtu_size - 3, 495)
@@ -445,7 +457,7 @@ async def _binary_window(data, start, window):
     for pos in range(start, end, size):
         if ota_cancel.is_set():
             break
-        frame = b"\xf2" + pos.to_bytes(3, "little") + data[pos:pos + size]
+        frame = (b"\xf3" if packed else b"\xf2") + pos.to_bytes(3, "little") + data[pos:pos + size]
         await ble_client.write_gatt_char(ble_rx, frame, response=not fast)
     reply = await _ble_write("OTASTATUS", 6)
     if not reply.startswith("OTASTATUS:active=1,"):
@@ -603,7 +615,8 @@ def ota_set(phase="", msg="", **kw):
     print(f"[OTA] {ota_job['phase']}: {ota_job['msg']} ({ota_job['pct']}%)")
 
 
-def ota_push_worker(path):
+def ota_push_worker(path, rewrite=False):
+    check_start = time.monotonic()
     try:
         with open(path, "rb") as f:
             data = f.read(3 * 1024 * 1024 + 1)
@@ -614,25 +627,45 @@ def ota_push_worker(path):
         if not connected():
             raise RuntimeError("设备未连接")
         binary = mode == "ble" and cmd("OTACAPS") == "OTACAPS:B2"
-        protocol = "蓝牙二进制" if binary else ("串口" if mode == "serial" else "兼容模式")
-        ota_set("begin", "正在准备写入", total=size, protocol=protocol)
-        chunk = "B2" if binary else OTA_CHUNK
+        meta = cmd("OTAMETA", timeout=5) if binary or mode == "serial" else ""
+        supports_pack = meta.startswith("OK:OTAMETA:Z3:")
+        if supports_pack and not rewrite and meta.rsplit(":", 1)[-1].lower() == md5:
+            ota_set("done", "与设备固件一致，已跳过写入和重启", running=False, ok=True,
+                    pct=100, done=0, total=0, original=size, protocol="一致性检查", skipped=True,
+                    elapsed=round(time.monotonic()-check_start, 1))
+            return
+        original = size
+        packed = False
+        if binary and supports_pack:
+            candidate = pack_firmware(data)
+            if len(candidate) < size:
+                data = candidate
+                size = len(data)
+                packed = True
+        if ota_cancel.is_set():
+            raise InterruptedError("已取消升级")
+        protocol = ("蓝牙压缩 Z3" if packed else "蓝牙二进制 B2" if binary else
+                    "串口" if mode == "serial" else "兼容模式")
+        ota_set("begin", "正在准备写入", total=size, original=original, protocol=protocol,
+                saved=original-size)
+        chunk = f"Z3:{original}" if packed else "B2" if binary else OTA_CHUNK
         reply = cmd(f"OTABEGIN:{size}:{md5}:{chunk}", timeout=10)
         if not reply.startswith("OK:OTABEGIN:"):
             raise RuntimeError("启动升级失败 " + reply)
 
         started = last = time.monotonic()
-        offset, stalled, window = 0, 0, 12
+        maximum = 20 if packed else 12
+        offset, stalled, window = 0, 0, maximum
         while offset < size:
             if ota_cancel.is_set():
                 raise InterruptedError("已取消升级")
             if binary:
                 with _ble_lock:
-                    got, end = run_ble(_binary_window(data, offset, window), 15)
+                    got, end = run_ble(_binary_window(data, offset, window, packed), 15)
                 stalled = stalled + 1 if got == offset else 0
                 if stalled >= 4:
                     raise RuntimeError("设备连续四次没有确认写入，请靠近设备后重试")
-                window = min(12, window + 1) if got == end else max(1, window // 2)
+                window = min(maximum, window + 1) if got == end else max(1, window // 2)
                 offset = got
             else:
                 block = data[offset:offset + OTA_CHUNK]
@@ -677,19 +710,30 @@ def valid_image(data):
             and data[32:36] == bytes.fromhex("3254cdab"))
 
 
-def ota_start(path):
+def ota_start(path, rewrite=False):
     with ota_lock:
         if ota_job["running"]:
             return {"ok": False, "error": "已有升级在进行中"}
         ota_cancel.clear()
-        ota_job.update(running=True, done=0, pct=0, ok=None, error="", speed=0,
+        ota_job.update(running=True, done=0, total=0, original=0, saved=0, skipped=False,
+                       pct=0, ok=None, error="", speed=0,
                        phase="begin", msg="正在连接设备", eta=None, elapsed=None, protocol="")
-        threading.Thread(target=ota_push_worker, args=(path,), daemon=True).start()
+        threading.Thread(target=ota_push_worker, args=(path, rewrite), daemon=True).start()
         return {"ok": True}
 
 
 
 # ---------- HTTP 路由 ----------
+def desk_link():
+    if not connected() or mode not in ("ble", "serial", "fake"):
+        return None
+    if mode == "fake":
+        return mode
+    return (mode, id(ble_client if mode == "ble" else ser))
+
+
+desk = Desk(cmd, desk_link, lambda: ota_job["running"] or _reconnecting)
+desk.register(app)
 voice.register(app, cmd, connected)
 
 
@@ -711,6 +755,8 @@ def protect_controls():
     origin = request.headers.get("Origin")
     if origin and origin != request.host_url.rstrip("/"):
         return jsonify(ok=False, error="请从本机控制台操作"), 403
+    if request.path in ("/api/voice/speak", "/api/voice/transcribe") and desk.quiet():
+        return jsonify(ok=False, error="安静模式已暂停语音"), 409
     if ota_job["running"] and request.path != "/api/ota/cancel":
         return jsonify(ok=False, error="升级期间暂停其他控制"), 409
     if request.path.startswith(("/api/expr/", "/api/scene/", "/api/next", "/api/eyes/", "/api/mouse/start", "/api/track/start", "/api/agent/state", "/api/gaze/")):
@@ -743,6 +789,7 @@ def api_status():
 
     return jsonify({
         "mode": mode,
+        "desk": desk.status(viewed=True),
         "device": (ble_device.address if mode == 'ble' and ble_device else
                    peer_ip if mode == 'wifi' else port_name),
         "connected": connected(),
@@ -1090,7 +1137,7 @@ def api_ota_upload():
         return jsonify({"ok": False, "error": "没有选择文件"}), 400
     if not f.filename.lower().endswith(".bin"):
         return jsonify({"ok": False, "error": "请选择 .bin 固件文件"}), 400
-    data = f.read()
+    data = f.read(3 * 1024 * 1024 + 1)
     if not valid_image(data):
         return jsonify({"ok": False, "error": "请选择 ESP32-S3 应用固件（最多 3 MB），不能使用合并镜像或引导程序"}), 400
     path = os.path.join(OTA_FW_DIR, "DeskPetFirmware.ino.bin")
@@ -1112,7 +1159,9 @@ def api_ota_start():
     path = os.path.join(OTA_FW_DIR, "DeskPetFirmware.ino.bin")
     if not os.path.exists(path):
         return jsonify({"ok": False, "error": "请先上传固件文件"}), 400
-    return jsonify(ota_start(path))
+    data = request.get_json(silent=True)
+    rewrite = isinstance(data, dict) and data.get("rewrite") is True
+    return jsonify(ota_start(path, rewrite))
 
 
 @app.route("/api/ota/cancel", methods=["POST"])
@@ -1222,7 +1271,7 @@ def _restore_after_reminder(prev, gen):
 def _reminder_trigger(kind):
     global cur_expr, _reminder_gen
     cfg = REMINDER_VIEW.get(kind)
-    if not cfg or ota_job["running"]:
+    if not cfg or _reminder_hold() or desk.status()["p"] or desk.status()["clock"]:
         return
     print(f"[提醒] 触发 {kind}（{REMINDER_KINDS[kind]['name']}）")
     if not connected():
@@ -1253,7 +1302,18 @@ def _reminder_trigger(kind):
         print(f"[提醒] 展示失败: {e}")
 
 
-reminders = ReminderManager(_reminder_trigger)
+def _reminder_hold():
+    state = desk.status()
+    if ota_job["running"]:
+        return "固件升级中"
+    if state["quiet"]:
+        return "安静模式中"
+    if state["p"] == 1:
+        return "专注中"
+    return ""
+
+
+reminders = ReminderManager(_reminder_trigger, hold=_reminder_hold, spacing=REMINDER_HOLD + 3)
 
 
 @app.route("/api/reminders/<kind>", methods=["POST"])
@@ -1276,8 +1336,20 @@ def api_reminder_trigger(kind):
         return jsonify({"ok": False, "error": "未知提醒类型"}), 404
     if not connected():
         return jsonify({"ok": False, "error": "板子未连接，先连接再试"}), 400
-    reminders.trigger_now(kind)
-    return jsonify({"ok": True})
+    reason = reminders.trigger_now(kind)
+    if reason:
+        return jsonify(ok=False, error=reason), 409
+    return jsonify(ok=True)
+
+
+@app.post("/api/reminders/<kind>/done")
+def api_reminder_done(kind):
+    if kind not in REMINDER_KINDS:
+        return jsonify(ok=False, error="未知提醒类型"), 404
+    try:
+        return jsonify(ok=True, reminder=reminders.acknowledge(kind))
+    except ValueError as exc:
+        return jsonify(ok=False, error=str(exc)), 409
 
 
 @app.route("/api/reminders/<kind>/snooze", methods=["POST"])
@@ -1455,6 +1527,7 @@ def init():
 
     print(f"[网页] http://{args.host}:{args.http_port}  （网页先启动，板子连接在后台自动进行）")
     threading.Thread(target=_gate_watch, daemon=True).start()
+    threading.Thread(target=desk.watch, daemon=True).start()
     threading.Thread(target=_reconnect_watch, daemon=True).start()
     if mode == 'fake':
         print("[假板子] 不接硬件，命令只记录不发送")

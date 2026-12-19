@@ -108,6 +108,151 @@ class StudioTests(unittest.TestCase):
             self.assertEqual(b"".join(p[4:] for p in packets[0:1]+packets[3:]), payload)
         asyncio.run(run())
 
+    @staticmethod
+    def firmware(length=32671, noise=False):
+        import random
+        image = bytearray(random.Random(19).randbytes(length) if noise else bytes(length))
+        image[0], image[12:14] = 0xe9, b"\x09\x00"
+        image[32:36] = bytes.fromhex("3254cdab")
+        return bytes(image)
+
+    def test_z3_layout(self):
+        import zlib
+        for size in (1024, 16383, 16384, 16385, 32768, 32769, 100000):
+            image = self.firmware(size, True)
+            wire, at, raw = s.pack_firmware(image), 0, bytearray()
+            while at < len(wire):
+                n = int.from_bytes(wire[at:at+2], "little")
+                self.assertTrue(8 <= n <= 16384 + 128)
+                chunk = zlib.decompress(wire[at+2:at+2+n])
+                self.assertEqual(len(chunk), min(16384, size-len(raw)))
+                raw += chunk
+                at += 2+n
+            self.assertEqual(at, len(wire))
+            self.assertEqual(raw, image)
+
+    def simulate_upgrade(self, image, meta, *, force=False, cancel=False, reject=False):
+        import tempfile
+        import threading
+        calls, chunks, event = [], [], threading.Event()
+
+        def command(text, **_):
+            calls.append(text)
+            if text == "OTAMETA":
+                return meta
+            if text == "OTACAPS":
+                return "OTACAPS:B2"
+            if text.startswith("OTABEGIN:"):
+                return "OK:OTABEGIN:READY"
+            if text == "OTAEND" and reject:
+                return "ERR:OTAEND:VERIFY"
+            return "OK:" + text
+
+        async def window(data, offset, count, packed):
+            n = min(len(data), offset + count * 240)
+            chunks.append((data[offset:n], packed))
+            if cancel:
+                event.set()
+            return n, n
+
+        with tempfile.TemporaryDirectory() as tmp, patch.multiple(
+                s, cmd=command, _binary_window=window, mode="ble", connected=lambda: True,
+                run_ble=lambda coro, _: asyncio.run(coro), ota_cancel=event,
+                ota_job={"running": True, "pct": 0}), patch("builtins.print"):
+            path = Path(tmp) / "test.bin"
+            path.write_bytes(image)
+            s.ota_push_worker(path, force)
+            self.assertFalse(s.ota_job["running"])
+            return dict(s.ota_job), calls, chunks
+
+    def test_z3_skip_and_force(self):
+        image = self.firmware()
+        digest = s.hashlib.md5(image).hexdigest()
+        meta = "OK:OTAMETA:Z3:" + digest
+        state, calls, parts = self.simulate_upgrade(image, meta)
+        self.assertTrue(state["skipped"] and state["ok"])
+        self.assertEqual((calls, parts), (["OTACAPS", "OTAMETA"], []))
+        state, calls, parts = self.simulate_upgrade(image, meta, force=True)
+        self.assertTrue(state["ok"])
+        self.assertEqual(calls[2], f"OTABEGIN:{state['total']}:{digest}:Z3:{len(image)}")
+        self.assertEqual(calls[-1], "OTAEND")
+        self.assertTrue(all(packed for _, packed in parts))
+        self.assertEqual(b"".join(part for part, _ in parts), s.pack_firmware(image))
+
+    def test_z3_fallback(self):
+        for image, meta in [(self.firmware(), "ERR:UNKNOWN"),
+                            (self.firmware(noise=True), "OK:OTAMETA:Z3:" + "0"*32)]:
+            state, calls, parts = self.simulate_upgrade(image, meta)
+            self.assertTrue(state["ok"] and calls[2].endswith(":B2"))
+            self.assertFalse(any(packed for _, packed in parts))
+            self.assertEqual(b"".join(part for part, _ in parts), image)
+
+    def test_z3_cancel_and_bad_md5(self):
+        image, meta = self.firmware(), "OK:OTAMETA:Z3:" + "0"*32
+        for cancel in (True, False):
+            state, calls, _ = self.simulate_upgrade(image, meta, cancel=cancel, reject=not cancel)
+            self.assertEqual(state["phase"], "cancelled" if cancel else "error")
+            self.assertFalse(state["ok"])
+            self.assertEqual(calls[-1], "OTACANCEL")
+            self.assertEqual("OTAEND" in calls, not cancel)
+
+    def test_z3_malformed_ack(self):
+        async def run():
+            client = SimpleNamespace(mtu_size=247, write_gatt_char=AsyncMock())
+            rx = SimpleNamespace(properties=["write"])
+            for msg in ("ERR:BAD_BLOCK", "OTASTATUS:active=1,got=260,size=500",
+                        "OTASTATUS:active=1,got=240,size=999", "OTASTATUS:active=1,got=0,size=500"):
+                with patch.multiple(s, ble_client=client, ble_rx=rx, _ble_write=AsyncMock(return_value=msg)):
+                    with self.assertRaises(RuntimeError):
+                        await s._binary_window(bytes(500), 10, 1, packed=True)
+            self.assertEqual(client.write_gatt_char.call_args.args[1][:4], b"\xf3\x0a\x00\x00")
+        asyncio.run(run())
+
+    def test_defer_reminders_and_preserve_order(self):
+        import reminders
+        events, reason = [], ["专注中"]
+        with patch.object(reminders.ReminderManager, "_load", return_value={}), \
+                patch.object(reminders.ReminderManager, "_save"), \
+                patch.object(reminders.threading.Thread, "start"), \
+                patch.object(reminders.time, "time", return_value=1000) as now:
+            manager = reminders.ReminderManager(events.append, hold=lambda: reason[0])
+            manager.configure("sit", True, 45)
+            manager.configure("water", True, 30)
+            now.return_value = 4000
+            manager._step()
+            self.assertEqual(manager.status()["water"]["count"], 0)
+            self.assertEqual(manager.trigger_now("sit"), "专注中")
+            reason[0] = "安静模式中"
+            manager._step()
+            self.assertEqual(events, [])
+            reason[0] = ""
+            manager._step()
+            manager._step()
+            self.assertEqual(events, ["water"])
+            self.assertTrue(manager.trigger_now("sit"))
+            now.return_value += 18
+            manager._step()
+            self.assertEqual(events, ["water", "sit"])
+            self.assertEqual(manager.status()["water"]["next_in"], 1782)
+
+    def test_acknowledge_and_snooze(self):
+        import reminders
+        with patch.object(reminders.ReminderManager, "_load", return_value={}), \
+                patch.object(reminders.ReminderManager, "_save"), \
+                patch.object(reminders.threading.Thread, "start"), \
+                patch.object(reminders.time, "time", return_value=1000) as now:
+            manager = reminders.ReminderManager(lambda kind: self.fail(kind))
+            with patch.object(s, "reminders", manager):
+                self.assertFalse(self.post("reminders/water/done")["ok"])
+                self.assertFalse(self.post("reminders/none/done")["ok"])
+                manager.configure("water", True, 30)
+                now.return_value += 1700
+                self.assertEqual(manager.snooze("water", 10)["next_in"], 700)
+                done = self.post("reminders/water/done")["reminder"]
+                self.assertEqual((done["count"], done["completed"], done["next_in"]), (0, 1, 1800))
+                now.return_value += 701
+                manager._step()
+                self.assertEqual(manager.status()["water"]["next_in"], 1099)
 
 if __name__ == "__main__":
     unittest.main()

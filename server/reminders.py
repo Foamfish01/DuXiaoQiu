@@ -24,7 +24,9 @@ STATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reminders
 
 
 class ReminderManager:
-    def __init__(self, on_trigger, tick=1.0):
+    def __init__(self, on_trigger, tick=1.0, *, hold=lambda: "", spacing=18):
+        self.hold, self.spacing = hold, spacing
+        self._free_at = 0
         self.on_trigger = on_trigger
         self._lock = threading.RLock()
         self._state = {}
@@ -45,6 +47,7 @@ class ReminderManager:
                 "last_trigger": 0.0,
                 "last_trigger_at": "",
                 "count": 0,
+                "completed": 0,
             }
         self._tick = tick
         self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -105,38 +108,66 @@ class ReminderManager:
                 st["next_at"] = max(time.time(), st["next_at"] or 0) + mins * 60
             return self._public(kind)
 
+    def acknowledge(self, kind):
+        """用户主动完成，单独计数，从完成时间起重算下一次。"""
+        with self._lock:
+            st = self._state[kind]
+            if not st["enabled"]:
+                raise ValueError("请先开启提醒")
+            st["completed"] += 1
+            st["next_at"] = time.time() + st["interval"] * 60
+            return self._public(kind)
+
+    def _blocked(self, now):
+        return self.hold() or ("上一条提醒展示中" if now < self._free_at else "")
+
+    def _reserve(self, kind, now, automatic):
+        st = self._state[kind]
+        st["last_trigger"] = now
+        st["last_trigger_at"] = time.strftime("%H:%M:%S")
+        st["count"] += 1
+        if automatic:
+            st["next_at"] = now + st["interval"] * 60
+        self._free_at = now + self.spacing
+
     def trigger_now(self, kind):
-        """手动测试：立刻触发一次，但不动自动计时的下次时间。"""
+        """手动测试保留原定时间，显示中不允许覆盖。"""
         if kind not in KINDS:
             raise KeyError(kind)
         with self._lock:
-            st = self._state[kind]
-            st["last_trigger"] = time.time()
-            st["last_trigger_at"] = time.strftime("%H:%M:%S")
-            st["count"] += 1
+            now = time.time()
+            reason = self._blocked(now)
+            if reason:
+                return reason
+            self._reserve(kind, now, False)
         self._fire(kind)
+        return ""
 
     def _fire(self, kind):
         try:
             self.on_trigger(kind)
         except Exception as e:
             print(f"[提醒] 触发 {kind} 失败: {e}")
+        finally:
+            # 从设备收到命令后算起，给恢复原表情留出余量。
+            with self._lock:
+                self._free_at = time.time() + self.spacing
+
+    def _step(self):
+        with self._lock:
+            now = time.time()
+            due = [(st["next_at"], kind) for kind, st in self._state.items()
+                   if st["enabled"] and st["next_at"] is not None and st["next_at"] <= now]
+            if not due or self._blocked(now):
+                return
+            _, kind = min(due)
+            self._reserve(kind, now, True)
+        self._fire(kind)
 
     def _loop(self):
         while True:
             time.sleep(self._tick)
-            now = time.time()
-            due = []
-            with self._lock:
-                for kind, st in self._state.items():
-                    if st["enabled"] and st["next_at"] and now >= st["next_at"]:
-                        st["last_trigger"] = now
-                        st["last_trigger_at"] = time.strftime("%H:%M:%S")
-                        st["count"] += 1
-                        st["next_at"] = now + st["interval"] * 60
-                        due.append(kind)
-            for kind in due:
-                self._fire(kind)
+            self._step()
 
     # ---------- 给网页 / 手机用 ----------
     def _public(self, kind):
@@ -160,6 +191,8 @@ class ReminderManager:
             "last_trigger": st["last_trigger"],
             "last_trigger_at": st["last_trigger_at"],
             "count": st["count"],
+            "completed": st["completed"],
+            "hold": self._blocked(now),
         }
 
     def status(self):

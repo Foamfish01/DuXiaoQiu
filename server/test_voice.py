@@ -87,6 +87,29 @@ class VoiceTests(unittest.TestCase):
         self.assertEqual(self.post("speak", text="hi").data, b"sample")
         self.assertEqual(transport.call_args.args[1], "/audio/speech")
 
+
+    @patch("voice.upstream")
+    def test_suggestions_are_ui_only(self, transport):
+        self.apply()
+        data = "".join("data: "+json.dumps(dict(choices=[dict(delta=dict(content=c))]))+"\n\n"
+                       for c in ("[happ", "y|foc", "us:25:", "5]", "请点按钮确认。"))
+        response = io.BytesIO((data+"data: [DONE]\n").encode())
+        response.headers = {"Content-Type": "text/event-stream"}
+        transport.return_value = response
+        items = [dict(role="user", content="想专注25分钟")]
+        packets = list(map(json.loads, self.post("chat", messages=items).data.splitlines()))
+        self.assertEqual(packets, [dict(mood="happy"), dict(suggestion=dict(
+            kind="focus", work=25, rest=5)), dict(text="请点按钮确认。"), dict(done=True)])
+        self.assertEqual(self.sent, [])
+
+    def test_reject_unsafe_suggestions(self):
+        self.assertEqual(voice.suggestion("bright:100"), dict(kind="bright", level=100))
+        self.assertEqual(voice.suggestion("clock"), dict(kind="clock"))
+        for op in ("OTAEND", "DESK:STOP", "quiet:x", "clock|foo", "camera", "pause:1",
+                   "focus:100:1", "focus:1:61", "focus:-2:10", "focus:0:0", "bright:0",
+                   "bright:4", "bright:110", "bright:²", "bright:50\n", "bright:"+"9"*10000):
+            self.assertIsNone(voice.suggestion(op))
+
     def test_action_scope(self):
         self.post("act", stage="listen", session="a")
         self.post("act", stage="think", session="b")

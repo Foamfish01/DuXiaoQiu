@@ -1,0 +1,35 @@
+:root{--dial:#6759be}
+nav a{padding-inline:22px}
+#stageActions,#presets,.duo{display:flex;align-items:center;justify-content:center;gap:10px}
+#stageActions{margin:15px auto 2px}
+#stageActions button{display:flex;align-items:center;gap:6px;padding:9px 16px;border-radius:24px;font-size:13px;background:#ffffff68;box-shadow:0 4px 14px #45486805}
+#stageActions [aria-pressed=true]{color:white;background:#39394e}
+#stageActions button:hover{box-shadow:0 5px 16px #45486815}
+.darkScreen #screen{filter:brightness(.35)!important}
+.darkScreen .orb:after{opacity:.34}
+#timerSurface{position:relative;text-align:center;overflow:hidden;background:linear-gradient(118deg,#fff9,#ece8ffc4);padding:20px;margin:21px 0;border:1px solid #fffe;border-radius:28px}
+#timerSurface.resting{background:linear-gradient(120deg,#fffc,#d4f5ecac);--dial:#397e75}
+#timerSurface.paused{background:linear-gradient(120deg,#fffc,#ffe2beab);--dial:#a35135}
+#timerSurface small{font-weight:600;letter-spacing:.14em;color:var(--dial)}
+#timerLeft{display:block;text-align:center;color:#303047;font-size:clamp(46px,5vw,64px);font-weight:550;line-height:1.28;font-variant-numeric:tabular-nums;letter-spacing:-.055em;margin:1px auto 10px}
+#timerHint,#clockStatus,#totals{font-size:13px;color:var(--muted)}
+#timerBar{background:#31335612;border-radius:10px;height:5px;max-width:225px;margin:auto auto 12px;overflow:hidden}
+#timerBar i{display:block;border-radius:10px;width:var(--progress,0%);background:var(--dial);height:100%;transition:width .6s}
+#presets button{flex:1;padding:10px 6px;font-variant-numeric:tabular-nums}
+#presets button[aria-pressed=true]{background:#e8e4ff;color:#5744a9;border-color:#a69adb80;font-weight:600}
+.duo{margin:14px 0}
+.duo label{display:flex;flex:1;min-width:0;align-items:center;justify-content:center;color:var(--muted);gap:8px;font-size:13px;white-space:nowrap}
+.duo input{background:#fffb;border:1px solid var(--line);padding:8px 5px;border-radius:12px;font:500 16px 'Segoe UI',sans-serif;text-align:center;color:var(--ink);min-width:0}
+.duo input[type=number]{width:66px}
+.duo input[type=time]{max-width:123px}
+#startFocus{width:100%;min-height:49px}
+#timerActions button:first-child{flex:1}
+#timerActions button{min-height:46px}
+#totals{margin-top:20px}
+#totals b{color:var(--ink);font-weight:550}
+#clockStatus{margin-top:12px}
+#nightForm .row:last-child{margin-top:12px}
+@media(max-width:1000px){nav a{padding-inline:14px}.duo label{gap:5px}}
+@media(max-width:860px){nav a{padding-inline:12px}}
+@media(max-width:760px){nav a{padding:8px 2px}#stageActions{margin:10px 0 0}#stageActions button{padding:7px 13px;font-size:12px}#timerLeft{font-size:50px}#timerSurface{padding:14px;margin:15px 0}.duo input[type=time]{width:101px;font-size:14px}}
+@media(max-width:365px){.duo label{gap:3px;font-size:12px}.duo input[type=time]{width:88px}.duo input[type=number]{width:52px}#timerActions button{padding:8px 10px}}
