@@ -710,10 +710,16 @@ def valid_image(data):
             and data[32:36] == bytes.fromhex("3254cdab"))
 
 
-def ota_start(path, rewrite=False):
+def ota_start(path, rewrite=False, expected=None):
     with ota_lock:
         if ota_job["running"]:
             return {"ok": False, "error": "已有升级在进行中"}
+        # Keep the upload and its confirmation tied together across browser tabs.
+        if expected is not None:
+            with open(path, "rb") as image:
+                actual = hashlib.md5(image.read(3 * 1024 * 1024 + 1)).hexdigest()
+            if expected != actual:
+                return {"ok": False, "error": "等待升级的文件已更换，请重新上传并核对"}
         ota_cancel.clear()
         ota_job.update(running=True, done=0, total=0, original=0, saved=0, skipped=False,
                        pct=0, ok=None, error="", speed=0,
@@ -1161,7 +1167,11 @@ def api_ota_start():
         return jsonify({"ok": False, "error": "请先上传固件文件"}), 400
     data = request.get_json(silent=True)
     rewrite = isinstance(data, dict) and data.get("rewrite") is True
-    return jsonify(ota_start(path, rewrite))
+    digest = data["md5"] if isinstance(data, dict) and "md5" in data else None
+    if isinstance(data, dict) and "md5" in data and (
+            not isinstance(digest, str) or len(digest) != 32 or not ota_is_hex(digest)):
+        return jsonify(ok=False, error="请重新上传固件再试"), 400
+    return jsonify(ota_start(path, rewrite, digest.lower() if digest else None))
 
 
 @app.route("/api/ota/cancel", methods=["POST"])

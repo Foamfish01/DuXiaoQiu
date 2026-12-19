@@ -105,3 +105,8 @@ footer b{font-weight:400}
  #link{font-size:12px;padding:9px 10px 9px 16px}.count{font-size:22px}
 }
 @media(prefers-reduced-motion:reduce){*,*:after{transition:none!important;animation:none!important}}
+#tricks{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin-top:19px}
+#tricks button{color:var(--accent);font-size:13px;padding:9px 0;border-radius:16px;background:#f3f1ffad}
+#tricks button:hover{background:#ebe6ff}
+#tricks button[aria-pressed=true]{color:white;background:var(--accent)}
+@media(max-width:400px){#tricks{gap:4px}#tricks button{font-size:12px}}

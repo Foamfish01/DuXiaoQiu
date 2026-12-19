@@ -254,5 +254,23 @@ class StudioTests(unittest.TestCase):
                 manager._step()
                 self.assertEqual(manager.status()["water"]["next_in"], 1099)
 
+    def test_other_tab_cannot_change_expected_image(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp, patch.object(s, "OTA_FW_DIR", tmp), \
+                patch.object(s.threading.Thread, "start") as run:
+            def upload(n):
+                return self.app.post("/api/ota/upload", data={
+                    "file": (io.BytesIO(self.firmware(n)), "desk.bin")}).get_json()["md5"]
+            first = upload(4096)
+            current = upload(5120)
+            for digest in (first, False, "", {}, "not-an-image"):
+                self.assertFalse(self.app.post("/api/ota/start", json={
+                    "md5": digest, "rewrite": True}).get_json()["ok"])
+            run.assert_not_called()
+            with patch.dict(s.ota_job):
+                self.assertTrue(self.app.post("/api/ota/start", json={
+                    "md5": current}).get_json()["ok"])
+            run.assert_called_once()
+
 if __name__ == "__main__":
     unittest.main()

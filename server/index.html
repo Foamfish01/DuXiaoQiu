@@ -42,6 +42,10 @@
     <section id="home">
       <div class="row"><h2>表情</h2><button class="text" data-action="next">下一个 <svg viewBox="0 0 20 20"><path d="M3 10h14m-6-6 6 6-6 6"/></svg></button></div>
       <div id="exprGrid"></div>
+      <div id="tricks" role="group" aria-label="小动作，播放结束后恢复原画面">
+        <button data-trick="hello">打招呼</button><button data-trick="pat">摸摸头</button>
+        <button data-trick="tease">逗一逗</button><button data-trick="nap">打个盹</button>
+      </div>
       <div class="line"></div>
       <div class="row setting"><div class="symbol"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.4"/></svg></div><div><h3>纯眼睛模式</h3><small>隐藏嘴巴和腮红，扩大视线范围</small></div><input id="eyes" type="checkbox" role="switch" aria-label="纯眼睛模式"></div>
       <div class="row setting"><div class="symbol"><svg viewBox="0 0 24 24"><path d="M21 12Q15 3 7 11L3 7V17L7 13Q15 21 21 12Z"/><path d="M16 11v.1M13 7Q10 12 13 17"/></svg></div><div><h3>鱼缸</h3><small>切换到动态场景</small></div><input id="fish" type="checkbox" role="switch" aria-label="鱼缸"></div>

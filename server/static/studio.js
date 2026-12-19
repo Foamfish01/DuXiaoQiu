@@ -5,7 +5,7 @@ const names = ['happy','sad','angry','surprised','love','sleep','neutral','blink
 const titles = ['开心','难过','生气','惊讶','喜欢','睡觉','待机','眨眼','伸懒腰','喝水']
 const labels = Object.fromEntries(names.map((n,i)=>[n,titles[i]]))
 labels.fish='鱼缸'
-let state, tab, toastTimer, polling=false, queued=false, ready=false, audioCtx
+let state, tab, toastTimer, polling=false, queued=false, ready=null, uploading=false, audioCtx
 let point=[0,0], pendingGaze=null, moving=false, dragging=false, gazeHold=0
 let brightHold=0, brightTimer, busyBright=false, nextBright=null, busyLink=false
 function toast(message){
@@ -26,6 +26,7 @@ async function request(path,body){
   return data
 }
 async function action(path,body={}){
+  if(/^(expr\/|scene\/|eyes\/|life\/|next$)/.test(path))window.endTrick?.()
   try{return await request(path,body)}
   catch(e){toast(e.message)}
   finally{refresh()}
@@ -52,6 +53,7 @@ function navigate(){
     else el.removeAttribute('aria-current')
   })
   if(tab!=='talk')window.endTalk?.()
+  if(tab!=='home')window.endTrick?.()
   if(state)render(state)
 }
 document.querySelectorAll('a[href^="#"]').forEach(a=>a.onclick=e=>{
@@ -114,6 +116,7 @@ function render(s){
   renderCare(s.reminders)
   renderOta(s.ota)
   window.renderDesk?.(s)
+  window.updateTricks?.(s)
 }
 function slider(id,v){
   const el=$(id)
@@ -157,6 +160,7 @@ function showPoint(x,y){
   text('coords','X '+x+'　Y '+y)
 }
 async function aim(x,y){
+  window.endTrick?.()
   if(!state?.connected||state.ota.running)return
   const norm=Math.max(1,Math.hypot(x,y)/100)
   x=Math.round(x/norm);y=Math.round(y/norm)
@@ -286,8 +290,8 @@ for(const id of ['connBle','connSerial','connToggle'])$(id).onclick=async()=>{
 function renderOta(o){
   const active=o.running
   for(const id of ['connBle','connSerial','connToggle'])$(id).disabled=active||busyLink
-  $('rewrite').disabled=$('otaFile').disabled=$('otaUploadBtn').disabled=active
-  $('otaStartBtn').disabled=active||!ready||!state.connected
+  $('rewrite').disabled=$('otaFile').disabled=$('otaUploadBtn').disabled=active||uploading
+  $('otaStartBtn').disabled=active||uploading||!ready||!state.connected
   $('otaCancelBtn').hidden=!active||o.phase==='checking'
   $('otaBar').value=o.pct
   text('otaStatusText',active?o.pct+'%':({done:'已完成',cancelled:'已取消',error:'升级失败'}[o.phase]||'空闲'))
@@ -300,16 +304,30 @@ $('otaFile').onchange=()=>{ready=false;text('otaFileInfo','');renderOta(state.ot
 $('otaUploadBtn').onclick=async()=>{
   const f=$('otaFile').files[0]
   if(!f)return toast('请选择应用固件')
+  uploading=true
+  ready=null
+  renderOta(state.ota)
+  text('otaFileInfo','正在检查文件…')
   const form=new FormData()
   form.append('file',f)
   const result=await action('ota/upload',form)
-  ready=!!result
+  uploading=false
+  ready=result?.md5||null
+  if(!ready)text('otaFileInfo','请重新选择有效的应用固件')
   if(result)text('otaFileInfo',result.filename+' · '+(result.size/1048576).toFixed(2)+' MB · MD5 '+result.md5)
   renderOta(state.ota)
 }
 $('otaStartBtn').onclick=async()=>{
-  if(!ready||!confirm('将升级当前设备，完成后会自动重启。请保持供电。'))return
-  if(await action('ota/start',{rewrite:$('rewrite').checked})){ready=false;$('rewrite').checked=false}
+  if(!ready||uploading||!confirm('升级写入后设备会重启，当前计时和今日统计会清空。请保持供电。'))return
+  uploading=true
+  const md5=ready
+  ready=null
+  renderOta(state.ota)
+  const result=await action('ota/start',{rewrite:$('rewrite').checked,md5})
+  uploading=false
+  $('rewrite').checked=false
+  if(!result)text('otaFileInfo','请重新上传并检查设备连接')
+  renderOta(state.ota)
 }
 $('otaCancelBtn').onclick=()=>action('ota/cancel')
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){paintSoon();refresh()}})

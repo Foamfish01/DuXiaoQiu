@@ -192,7 +192,72 @@ public class MainActivity extends Activity {
         return label;
     }
 
+    // Negative pose numbers select the two temporary non-verbal actions.
+    private static final String[] TRICK_NAMES={"打招呼","摸摸头","逗一逗","打个盹"};
+    private static final int[][][] TRICKS={
+        {{-2,1000},{7,430},{0,1200},{4,1600}},
+        {{3,720},{7,650},{4,1900},{0,1100}},
+        {{-2,950},{-1,2200},{3,970},{2,800},{7,380},{0,1400}},
+        {{7,700},{5,3000},{8,1450},{9,1500},{0,1200}}
+    };
+    private final Button[] trickButtons=new Button[TRICKS.length];
+    private int trickIndex=-1, poseIndex, trickPose;
+    private long poseAt;
+    private final Runnable nextPose=this::advanceTrick;
+    private void showTricks(LinearLayout card){
+        LinearLayout row=row();
+        row.setPadding(0,dp(12),0,0);
+        for(int i=0;i<TRICKS.length;i++){
+            final int id=i;
+            Button b=trickButtons[i]=button(TRICK_NAMES[i],true);
+            b.setPadding(0,dp(10),0,dp(10));
+            b.setTextSize(12);
+            b.setTextColor(C_ACCENT);
+            b.setOnClickListener(v->{
+                boolean cancel=trickIndex==id;
+                stopTrick();
+                if(cancel)return;
+                if(!connected){switchPage(3);return;}
+                if(!deskReady||quiet||phase==1){toast("请在连接新版桌宠、退出安静和专注后再试");return;}
+                trickIndex=id;
+                poseIndex=0;
+                b.setText("停止");
+                advanceTrick();
+            });
+            row.addView(b,rowWeight());
+        }
+        card.addView(row,matchWrap());
+    }
+    private void advanceTrick(){
+        if(trickIndex<0)return;
+        if(!connected||quiet||phase==1||poseIndex>=TRICKS[trickIndex].length){
+            stopTrick();
+            return;
+        }
+        int[] step=TRICKS[trickIndex][poseIndex++];
+        trickPose=step[0];
+        poseAt=android.os.SystemClock.uptimeMillis();
+        send(trickPose==-2?"ACT:L":trickPose==-1?"ACT:T":"ACT:S:"+EXPRS[trickPose]);
+        updateTimerText();
+        faceView.invalidate();
+        ui.postDelayed(nextPose,step[1]);
+    }
+    private void stopTrick(){
+        if(trickIndex<0)return;
+        ui.removeCallbacks(nextPose);
+        trickButtons[trickIndex].setText(TRICK_NAMES[trickIndex]);
+        trickIndex=-1;
+        if(connected)send("ACT:OFF");
+        updateTimerText();
+        faceView.invalidate();
+    }
+    @Override protected void onPause(){
+        stopTrick();
+        super.onPause();
+    }
+
     private void switchPage(int selected) {
+        if(selected!=0)stopTrick();
         for (int i = 0; i < pages.length; i++) {
             pages[i].setVisibility(i == selected ? View.VISIBLE : View.GONE);
             tabs[i].setSelected(i == selected);
@@ -334,6 +399,7 @@ public class MainActivity extends Activity {
             }
             exprCard.addView(buttons,matchWrap());
         }
+        showTricks(exprCard);
         LinearLayout modes=row();
         modes.setPadding(0,dp(13),0,0);
         btnEyesRef=button("纯眼睛模式",true);
@@ -509,6 +575,7 @@ public class MainActivity extends Activity {
         gravity=data.get("mg"); hits=data.get("hits");
         snapshotAt=android.os.SystemClock.elapsedRealtime();
         deskReady=true;
+        if(quiet||phase==1)stopTrick();
         refreshDesk();
         faceView.invalidate();
     }
@@ -544,6 +611,7 @@ public class MainActivity extends Activity {
                 phaseText+(paused?"已暂停":"中")+"  ·  断开蓝牙后继续计时":
                 "专注 "+workMin+" 分钟  ·  休息 "+breakMin+" 分钟");
         if(deskReady&&quiet)tvCurExpr.setText("安静熄屏");
+        else if(trickIndex>=0)tvCurExpr.setText(TRICK_NAMES[trickIndex]);
         else if(deskReady&&phase!=0)tvCurExpr.setText(phaseText+(paused?"已暂停":"中"));
         else if(deskReady&&clockOn)tvCurExpr.setText("时钟表盘");
         else tvCurExpr.setText(eyesOnlyUi?"纯眼睛":EXPR_CN[faceView.mood]);
@@ -1015,6 +1083,7 @@ public class MainActivity extends Activity {
     }
 
     private void clearDesk(){
+        stopTrick();
         deskReady=false; phase=0; clockOn=false; quiet=false; hasMotion=false;
         paused=false; fromMinute=-1; toMinute=-1;
         refreshDesk();
@@ -1047,6 +1116,8 @@ public class MainActivity extends Activity {
     }
     private void send(String cmd) {
         if(Looper.myLooper()!=Looper.getMainLooper()){ui.post(()->send(cmd));return;}
+        if(trickIndex>=0&&(cmd.startsWith("EXPR:")||cmd.startsWith("EYESONLY:")||cmd.startsWith("MODE:")||
+            cmd.startsWith("GAZE:")||cmd.startsWith("DESK:QUIET:")||cmd.equals("NEXT")))stopTrick();
         if(!connected || rxChar==null){
             if(!cmd.startsWith("GAZE:")) toast("请先在设备页连接桌宠");
             return;
@@ -1410,7 +1481,23 @@ public class MainActivity extends Activity {
             float ty=circle?(float)Math.cos(time/1.75f)*45:gazeY;
             x+=(tx-x)*.26f;y+=(ty-y)*.26f;
             if(deskReady && quiet){cv.restore();return;}
-            if(deskReady && (phase!=0||clockOn)) drawDeskDial(cv);
+            if(trickIndex>=0){
+                int id=trickPose==-2?0:trickPose==-1?6:trickPose;
+                long ms=android.os.SystemClock.uptimeMillis()-poseAt;
+                float t=ms*.001f;
+                float dx=trickPose==-1?(float)Math.sin(t*2.35)*26:(float)Math.sin(t*2.1)*8;
+                float dy=trickPose==-1?-22:trickPose==-2?-10:(float)Math.sin(t*5.2)*4;
+                float tilt=id==1?-5:id==4?4:trickPose==-2?6:0;
+                layer(cv,"eye"+id,136+dx,172+dy-tilt,false);
+                layer(cv,"eye"+id,344+dx,172+dy+tilt,true);
+                if(trickPose==-1)layer(cv,"thought"+(ms/290%3),240,313,false);
+                else layer(cv,"mouth"+id,240+dx/2,322+dy/2,false);
+                if(id!=1&&id!=5&&id!=6){
+                    layer(cv,"cheek",76,278,false);
+                    layer(cv,"cheek",404,278,false);
+                }
+                postInvalidateDelayed(33);
+            } else if(deskReady && (phase!=0||clockOn)) drawDeskDial(cv);
             else if(mood==10){
                 layer(cv,"reef",240,240,false);
                 for(int i=0;i<fish.length;i++){

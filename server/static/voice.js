@@ -95,9 +95,9 @@
       if(turn===t&&!res.delivered&&['listen','think','speak'].includes(stage))warn('桌宠动作未同步，请检查固件。对话可继续。')
     }).catch(()=>{}).finally(()=>{if(stage==='level')levelPending=false})
   }
-  function stage(t,phase,mood='happy'){
+  function stage(t,phase,mood='happy',caption=''){
     alive(t)
-    const label={listen:'正在听',think:'思考中',speak:labels[mood]+' · 回应中'}[phase]
+    const label=caption||{listen:'正在听',think:'思考中',speak:labels[mood]+' · 回应中'}[phase]
     window.voiceMotion={stage:phase,mood,level:0,label,since:performance.now()}
     mirror()
     text('curBig',label)
@@ -118,6 +118,11 @@
     if(turn!==t)return
     turn=null
     clearInterval(t.keep)
+    if(t.trick){
+      clearTimeout(t.advance)
+      t.trick.setAttribute('aria-pressed','false')
+      t.trick.textContent=t.trick.dataset.label
+    }
     t.controller.abort()
     command(t,'off')
     window.voiceMotion=null
@@ -151,6 +156,57 @@
     stop()
     warn(e.name==='TimeoutError'?'请求超时，请稍后重试':e.message||'请检查网络和 API 设置')
   }
+  // These short, silent routines share temporary poses with the round display.
+  // They do not create chat messages or start an audio/network session.
+  const tricks={
+    hello:[
+      ['listen','happy','听到你啦',1000],['speak','blink','眨眨眼',430],
+      ['speak','happy','你好呀',1200],['speak','love','很高兴见到你',1600]],
+    pat:[
+      ['speak','surprised','咦？',720],['speak','blink','再摸一下',650],
+      ['speak','love','好舒服',1900],['speak','happy','开心',1100]],
+    tease:[
+      ['listen','happy','嗯？',950],['think','neutral','让我猜猜',2200],
+      ['speak','surprised','原来是这样',970],['speak','angry','哼！',800],
+      ['speak','blink','开玩笑的',380],['speak','happy','逗你的',1400]],
+    nap:[
+      ['speak','blink','有点困',700],['speak','sleep','眯一会儿',3000],
+      ['speak','stretch','伸个懒腰',1450],['speak','drink','喝口水',1500],
+      ['speak','happy','精神啦',1200]]
+  }
+  function playTrick(button){
+    const key=button.dataset.trick
+    const cancel=turn?.trick===button
+    stop()
+    if(cancel||silent||state?.ota.running||state?.desk?.p===1)return
+    const t=begin()
+    t.trick=button
+    button.setAttribute('aria-pressed','true')
+    button.textContent='停止'
+    let i=0
+    function next(){
+      if(turn!==t)return
+      if(i===tricks[key].length){finish(t);return}
+      const [phase,mood,label,ms]=tricks[key][i++]
+      stage(t,phase,mood,label)
+      t.advance=setTimeout(next,ms)
+    }
+    next()
+  }
+  const trickButtons=[...document.querySelectorAll('#tricks button')]
+  for(const b of trickButtons){
+    b.dataset.label=b.textContent
+    b.setAttribute('aria-pressed','false')
+    b.onclick=()=>playTrick(b)
+  }
+  window.endTrick=()=>{if(turn?.trick)stop()}
+  window.updateTricks=s=>{
+    const disabled=s.desk?.quiet||s.ota.running||s.desk?.p===1
+    for(const b of trickButtons)b.disabled=!!disabled
+    if(disabled)window.endTrick()
+    else if(turn?.trick)text('gazeText',s.connected?'小动作 · 点「停止」恢复画面':'离线预览 · 点「停止」恢复画面')
+  }
+  if(state)window.updateTricks(state)
   function message(content,mine=false){
     feed.querySelector('.intro')?.remove()
     const line=document.createElement('div')
