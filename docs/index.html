@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>笃小球 · 会回应你的桌面小伙伴</title>
+<meta name="description" content="用浏览器认识笃小球。一只会眨眼、会看向你、会跟着对话变换表情的开源圆屏桌宠。试试模拟蓝牙连接，拖动视线，和它聊一句。">
+<meta name="theme-color" content="#f5f4fa">
+<meta property="og:title" content="笃小球 · 开源圆屏桌宠">
+<meta property="og:description" content="拖动视线，切换表情，体验一场小小的对话。无需硬件。">
+<meta property="og:image" content="https://foamfish01.github.io/DuXiaoQiu/share.png">
+<link rel="icon" href="static/art/icon.png">
+<link rel="stylesheet" href="site.css">
+<script defer src="static/face.js"></script>
+<script defer src="site.js"></script>
+</head>
+<body>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="bt" viewBox="0 0 24 24"><path d="m5 6 13 12-7 5V1l7 5L5 18"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="sparkle" viewBox="0 0 100 100"><path fill="currentColor" stroke="none" d="M50 0C55 34 66 45 100 50C66 55 55 66 50 100C45 66 34 55 0 50C34 45 45 34 50 0"/></symbol>
+  <symbol id="chat" viewBox="0 0 24 24"><path d="M21 11.4a9 9 0 0 1-9.2 8.6 11 11 0 0 1-4.5-1L3 20l1.2-4.5a8 8 0 0 1-1.3-4.1C2.9 6.5 7 3 12 3s9 3.5 9 8.4Z"/><path d="M8 11h.2m3.7 0h.2m3.7 0h.2"/></symbol>
+  <symbol id="github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 1a11 11 0 0 0-3.48 21.44c.55.1.75-.24.75-.53v-2.1c-3.06.66-3.7-1.29-3.7-1.29-.5-1.27-1.22-1.61-1.22-1.61-1-.68.08-.67.08-.67 1.1.08 1.68 1.14 1.68 1.14.98 1.68 2.57 1.2 3.2.92.1-.71.38-1.2.7-1.48-2.44-.28-5.02-1.22-5.02-5.44 0-1.2.43-2.18 1.14-2.95-.12-.27-.5-1.39.1-2.9 0 0 .93-.3 3.03 1.12a10.5 10.5 0 0 1 5.5 0c2.1-1.42 3.03-1.12 3.03-1.12.6 1.51.22 2.63.1 2.9.71.77 1.14 1.75 1.14 2.95 0 4.23-2.58 5.16-5.04 5.43.4.35.75 1.02.75 2.06v3.04c0 .29.2.64.76.53A11 11 0 0 0 12 1Z"/></symbol>
+</svg>
+<div id="top" class="mist">
+<header class="wrap">
+  <a class="brand" href="#top"><span class="mark"><i></i><i></i></span>笃小球</a>
+  <nav><a href="#play">在线体验</a><a href="#inside">认识小球</a><a href="#make">动手制作</a></nav>
+  <a class="github" href="https://github.com/Foamfish01/DuXiaoQiu"><svg><use href="#github"/></svg>GitHub <svg><use href="#arrow"/></svg></a>
+</header>
+<main class="wrap" id="play">
+  <div class="copy">
+    <div class="eyebrow"><i></i> 开源圆屏桌宠</div>
+    <h1>你好，我是<br><em>笃小球</em><span class="period">。</span><svg><use href="#sparkle"/></svg></h1>
+    <p>一只悬浮在桌面的电子小伙伴。<br>会顺着你的指尖看，也会跟着对话变换表情。</p>
+    <div class="cta">
+      <button class="primary" id="connect"><svg><use href="#bt"/></svg><span>模拟连接</span></button>
+      <button id="chatBtn" class="secondary"><svg><use href="#chat"/></svg>聊一句</button>
+    </div>
+    <small id="note" role="status">浏览器模拟体验，无需硬件和麦克风。</small>
+  </div>
+  <div class="stage">
+    <div class="scene">
+      <div class="halo"></div><div class="track"></div>
+      <svg class="glint g1"><use href="#sparkle"/></svg><svg class="glint g2"><use href="#sparkle"/></svg>
+      <i class="bead b1"></i><i class="bead b2"></i>
+      <div class="base"><div></div></div>
+      <div class="orb"><canvas id="screen" width="480" height="480" tabindex="0" aria-label="笃小球的脸，拖动或用方向键改变视线"></canvas></div>
+      <div id="bubble" hidden role="status"></div>
+    </div>
+    <div class="deck">
+      <div id="faces" aria-label="选择表情"></div>
+      <button id="nextSet" aria-label="下一组表情" title="下一组表情"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+    </div>
+    <div id="hint">轻点切换表情，拖动小球试试</div>
+  </div>
+  <div class="dialogue" id="dialogue" hidden>
+    <div><b>选一句话，看看它的反应</b><button id="endChat" aria-label="关闭对话"><svg><use href="#close"/></svg></button></div>
+    <div id="samples"><button>我今天拿奖了！</button><button>有点累了</button><button>该喝水啦</button></div>
+    <small id="caption" aria-live="polite">预设对话演示，不调用真实 API。</small>
+  </div>
+</main>
+<a class="scroll" href="#inside" aria-label="向下了解笃小球"><svg viewBox="0 0 24 24"><path d="M12 3v17m-6-6 6 6 6-6"/></svg></a>
+</div>
+<section class="wrap inside" id="inside">
+  <div class="eyebrow"><i></i> 从屏幕到桌面</div>
+  <h2>一张小脸，十种心情。</h2>
+  <p>和桌上的实物一样，这里每一双眼睛、每一个嘴角，都由独立图层绘制。</p>
+  <div id="gallery"></div>
+  <div class="features">
+    <article><span>01</span><h3>目光会跟着你</h3><p>转动手机上的摇杆，或在电脑上移动鼠标。打开摄像头跟随后，视线会随你的位置轻轻移动。</p></article>
+    <article><span>02</span><h3>连思考也看得见</h3><p>电脑听你说话，它侧头听。等待回答时抬头想一想，再配合朗读张嘴，露出合适的表情。</p></article>
+    <article><span>03</span><h3>到点，伸个懒腰</h3><p>在控制台设定休息和喝水间隔。时间一到，小球会用动作提醒你，随后恢复原来的表情。</p></article>
+  </div>
+</section>
+<section id="make"><div class="wrap build">
+  <div><div class="eyebrow"><i></i> 代码与硬件</div>
+  <h2>把小球带上桌。</h2>
+  <p>从电脑模拟器开始，或把它装进一块 480 × 480 的 ESP32-S3 圆屏。电脑控制台和安卓遥控器都通过蓝牙连接实物。</p>
+  <a class="primary" href="https://github.com/Foamfish01/DuXiaoQiu#readme"><svg><use href="#github"/></svg>查看源码与制作指南 <svg><use href="#arrow"/></svg></a></div>
+  <div class="diagram" aria-label="圆屏、表情图层和控制器的分解示意图">
+    <div class="disc board"></div><div class="disc light"></div><div class="disc face"><img src="static/art/happy.png" alt=""></div>
+  </div>
+</div></section>
+<footer class="wrap"><span>笃小球 · DuXiaoQiu</span><a href="#top">回到顶部 ↑</a></footer>
+<dialog id="pair" aria-labelledby="pairTitle">
+  <button id="cancel" aria-label="取消连接"><svg><use href="#close"/></svg></button>
+  <div class="finder"><i></i><i></i><svg><use href="#bt"/></svg></div>
+  <h3 id="pairTitle" role="status">正在寻找模拟设备…</h3>
+  <p>这是网页模拟，不会访问你的蓝牙。</p>
+  <button id="device" disabled><img src="static/art/happy.png" alt=""><span>DeskPet<small>笃小球 · 虚拟设备</small></span><b>搜索中</b></button>
+</dialog>
+<noscript>请启用 JavaScript 体验动画和模拟连接。</noscript>
+</body>
+</html>

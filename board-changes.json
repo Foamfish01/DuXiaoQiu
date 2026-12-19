@@ -1,0 +1,170 @@
+{
+  "Display_ST7701.cpp": {
+    "before": "95f9e137a807f31ede0e46b224301618ee3bbcf33fc722253b884de15813333b",
+    "after": "9f9823926d309416e4b0a068ac74e93d6e67af39fba9d95e9a0e96dfdf5cc1a8",
+    "edits": [
+      [
+        0,
+        1,
+        [
+          "#include \"Display_ST7701.h\"\n",
+          "#include <esp_cache.h>\n"
+        ]
+      ],
+      [
+        4,
+        4,
+        [
+          "\n",
+          "// 整帧扫描完成计数（帧尾 ISR 里 +1），用于双缓冲提交后等切换完成\n",
+          "static volatile uint32_t lcd_frame_cnt = 0;\n",
+          "\n",
+          "// 帧尾回调：必须在 IRAM（驱动要求），只做一个计数，不碰其他东西\n",
+          "static bool IRAM_ATTR lcd_frame_complete_cb(esp_lcd_panel_handle_t panel,\n",
+          "                                            const esp_lcd_rgb_panel_event_data_t *edata,\n",
+          "                                            void *user_ctx) {\n",
+          "  lcd_frame_cnt++;\n",
+          "  return false;\n",
+          "}\n"
+        ]
+      ],
+      [
+        371,
+        372,
+        [
+          "      .fb_in_psram = true,                                                                        // 帧缓冲区优先从PSRAM分配\n"
+        ]
+      ],
+      [
+        374,
+        379,
+        [
+          "  esp_lcd_new_rgb_panel(&rgb_config, &panel_handle);\n",
+          "  // 帧缓冲整帧送完一次的回调（在帧尾触发）：用于双缓冲同步，确保旧缓冲已扫描完再往里画\n",
+          "  esp_lcd_rgb_panel_event_callbacks_t cbs = {};\n",
+          "  cbs.on_frame_buf_complete = lcd_frame_complete_cb;\n",
+          "  esp_lcd_rgb_panel_register_event_callbacks(panel_handle, &cbs, NULL);\n"
+        ]
+      ],
+      [
+        381,
+        381,
+        [
+          "}\n",
+          "\n",
+          "// 取驱动分配的第 idx 块 framebuffer（0/1）。双缓冲下 CPU 画后台、DMA 扫前台。\n",
+          "uint16_t* LCD_GetFrameBufferAt(int idx) {\n",
+          "  void *fbs[ESP_PANEL_LCD_RGB_FRAME_BUF_NUM] = {0};\n",
+          "  esp_lcd_rgb_panel_get_frame_buffer(panel_handle, ESP_PANEL_LCD_RGB_FRAME_BUF_NUM, &fbs[0], &fbs[1]);\n",
+          "  if (idx < 0 || idx >= ESP_PANEL_LCD_RGB_FRAME_BUF_NUM) idx = 0;\n",
+          "  return (uint16_t *)fbs[idx];\n",
+          "}\n",
+          "\n",
+          "uint16_t* LCD_GetFrameBuffer(void) {\n",
+          "  return LCD_GetFrameBufferAt(0);\n",
+          "}\n",
+          "\n",
+          "// 提交一帧：把刚画好的整块缓冲交给驱动，驱动会在下一帧边界（VSYNC/帧尾）切过去扫描，\n",
+          "// 然后等这次切换完成再返回——这样另一块缓冲已经彻底空闲，下一帧可以放心往里面画。\n",
+          "// 这就是解决鱼缸整屏重绘撕裂/闪烁的关键（CPU 永远不写正在被扫描的那块）。\n",
+          "void LCD_Present(uint16_t *buf) {\n",
+          "  if (!panel_handle || !buf) return;\n",
+          "  esp_lcd_panel_draw_bitmap(panel_handle, 0, 0, ESP_PANEL_LCD_WIDTH, ESP_PANEL_LCD_HEIGHT, buf);\n",
+          "  uint32_t before = lcd_frame_cnt;\n",
+          "  TickType_t t0 = xTaskGetTickCount();\n",
+          "  while (lcd_frame_cnt == before && (xTaskGetTickCount() - t0) < pdMS_TO_TICKS(40)) {\n",
+          "    vTaskDelay(1);\n",
+          "  }\n"
+        ]
+      ],
+      [
+        413,
+        414,
+        [
+          "void Set_Backlight(uint8_t Light)\n"
+        ]
+      ],
+      [
+        415,
+        423,
+        [
+          "  if (Light > Backlight_MAX) Light = Backlight_MAX;\n",
+          "  // 人眼对亮度是对数感知：直接线性给占空比时，0~50% 几乎看不出变化、低亮度一下全黑。\n",
+          "  // 改成近似平方曲线 duty=(L/100)^2*1023：滑条每一格亮度变化更均匀，低亮也能细调。\n",
+          "  uint32_t duty = (uint32_t)(((uint32_t)Light * Light * 1023UL + 5000UL) / 10000UL);\n",
+          "  if (Light > 0 && duty < 4) duty = 4;   // 只要不是 0，就给一点最低可见占空比，避免“开 1% 直接黑屏”\n",
+          "  ledcWrite(LCD_Backlight_PIN, duty);\n"
+        ]
+      ]
+    ]
+  },
+  "Display_ST7701.h": {
+    "before": "9e8b80015eac3c3b3b7be8ef95f80951d4d581e693efd51d914798085d871cd5",
+    "after": "29c633819d5f8d05729e58efdec05e1c9478a3dc57583f5118ff88a746a01f98",
+    "edits": [
+      [
+        18,
+        19,
+        []
+      ],
+      [
+        34,
+        35,
+        [
+          "// PCLK 30MHz -> 20MHz：降低连续扫描对 PSRAM 带宽的占用（30MHz 时扫描+鱼缸绘制一起抢 PSRAM 会欠载闪屏）\n",
+          "// 20MHz 下一帧约 14ms(约 72fps)，远高于鱼缸/表情需要的帧率，画面照样跟手\n",
+          "#define ESP_PANEL_LCD_RGB_TIMING_FREQ_HZ          (20 * 1000 * 1000)\n"
+        ]
+      ],
+      [
+        44,
+        46,
+        [
+          "#define ESP_PANEL_LCD_RGB_FRAME_BUF_NUM           (2)     // 双帧缓冲：CPU 画后台缓冲，DMA 扫描前台缓冲，帧边界切换 -> 不撕裂不闪\n",
+          "// Bounce buffer 从 10 行加大到 20 行（ESP 官方建议 >=20 行）：给 ISR 拷贝留更充足的时间窗，避免 PSRAM 忙时欠载闪屏\n",
+          "#define ESP_PANEL_LCD_RGB_BOUNCE_BUF_SIZE         (20 * ESP_PANEL_LCD_HEIGHT)     // in pixels (20 lines x 480)\n"
+        ]
+      ],
+      [
+        87,
+        87,
+        [
+          "// 双缓冲 + 帧边界切换（零撕裂）：画后台缓冲 -> LCD_Present() 提交 -> 驱动在下一帧边界切到前台\n",
+          "uint16_t* LCD_GetFrameBuffer(void);\n",
+          "uint16_t* LCD_GetFrameBufferAt(int idx);\n",
+          "void LCD_Present(uint16_t *buf);\n"
+        ]
+      ]
+    ]
+  },
+  "I2C_Driver.cpp": {
+    "before": "3c2185e4a0049131142b31b980e61ea1b70ae50c90c673344e95aa2800ed9834",
+    "after": "3c2185e4a0049131142b31b980e61ea1b70ae50c90c673344e95aa2800ed9834",
+    "edits": []
+  },
+  "I2C_Driver.h": {
+    "before": "662920cffe815a6a12d6ea9af62c09cc9a7645700a187f1036cc8e189096a187",
+    "after": "662920cffe815a6a12d6ea9af62c09cc9a7645700a187f1036cc8e189096a187",
+    "edits": []
+  },
+  "SD_Card.cpp": {
+    "before": "d3abb78aa08e61aa54bb840fbfc8beafcbe8b128d8f3a23d7df5f5f9e547021a",
+    "after": "d3abb78aa08e61aa54bb840fbfc8beafcbe8b128d8f3a23d7df5f5f9e547021a",
+    "edits": []
+  },
+  "SD_Card.h": {
+    "before": "b1fd3085bded5a98a9dfce912929889e1faae617f11c0d9a9ced5211072181fd",
+    "after": "b1fd3085bded5a98a9dfce912929889e1faae617f11c0d9a9ced5211072181fd",
+    "edits": []
+  },
+  "TCA9554PWR.cpp": {
+    "before": "c2cf9bc5a59c705368d71e984d461c76f70fdffbddf3953970ae966ce2b3e639",
+    "after": "c2cf9bc5a59c705368d71e984d461c76f70fdffbddf3953970ae966ce2b3e639",
+    "edits": []
+  },
+  "TCA9554PWR.h": {
+    "before": "1cb2d8da64b2f6714e3af68f295c5dcda71d2d1536913c337b5a7398a13ffc97",
+    "after": "1cb2d8da64b2f6714e3af68f295c5dcda71d2d1536913c337b5a7398a13ffc97",
+    "edits": []
+  }
+}

@@ -1,0 +1,31 @@
+#talk p{margin-top:10px}
+#talk input:not([type=range],[type=checkbox]){background:#ffffffa6;color:var(--ink);border:1px solid var(--line);border-radius:13px;padding:11px 13px;font-size:14px;min-width:0;width:100%}
+#talk label,#talk summary{font-size:13px}
+#voiceSettings label:not(.row){display:grid;gap:5px;margin-top:13px;min-width:0}
+#voiceSettings .pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#voiceSettings .row{margin-top:16px}
+#voiceSettings summary{cursor:pointer;color:var(--accent);padding-top:16px}
+#voiceError{color:#99364c;overflow-wrap:anywhere}
+#voiceError:empty{display:none}
+#voiceFeed{height:clamp(200px,32vh,420px);overflow:auto;scrollbar-width:thin;display:flex;flex-direction:column;gap:12px;margin:18px -5px 8px;padding:8px 5px 12px}
+#voiceFeed>div{white-space:pre-wrap;overflow-wrap:anywhere;align-self:flex-start;background:#fff9;padding:12px 16px;border-radius:18px 18px 18px 5px;max-width:90%;font-size:14px;line-height:1.75}
+#voiceFeed .mine{background:#dedcf9;color:#393269;border-radius:18px 18px 5px;align-self:flex-end}
+#voiceFeed .intro{background:none;text-align:center;margin:auto;padding:0;align-self:center}
+#voiceFeed .intro img{width:74px;display:block;margin:0 auto 12px;border-radius:50%}
+#voiceFeed .intro small{display:block;max-width:270px;margin:6px auto}
+#voiceFeed .replay{display:block;font-size:12px;padding:4px 0 0}
+#transcript{font-size:13px;color:var(--muted)}
+#talkState{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#transcript button{flex:none;font-size:13px}
+#askForm{position:relative;margin:4px 0 14px}
+#talk #question{padding:15px 56px 15px 16px;background:#fffd;border-radius:19px}
+#sendQuestion{position:absolute;right:7px;top:50%;translate:0 -50%;width:38px;height:38px;border-radius:14px;padding:0;display:grid;place-items:center}
+#micRow label,#micBtn{display:flex;gap:7px;align-items:center}
+#micRow label{margin-left:auto}
+#micRow{gap:8px;flex-wrap:wrap}
+#micRow button{padding:10px 13px}
+#micRow #stopTalk{color:#99364c}
+#micRow input{scale:.84;margin:0 -4px}
+#talk #wakeHelp{font-size:12px}
+@media(min-width:761px) and (max-width:1030px){nav a{padding-inline:15px}}
+@media(max-width:410px){#micRow{gap:5px}#micRow button{padding:8px 10px;font-size:13px}#micRow label{gap:3px}}

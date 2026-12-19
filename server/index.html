@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>笃小球 · 桌面控制台</title>
+<link rel="icon" href="/static/art/icon.png">
+<link rel="stylesheet" href="/static/studio.css">
+<link rel="stylesheet" href="/static/voice.css">
+<script defer src="/static/face.js"></script>
+<script defer src="/static/studio.js"></script>
+<script defer src="/static/voice.js"></script>
+</head>
+<body>
+<div class="shell">
+<header>
+  <a class="brand" href="#home"><span class="mark"><i></i><i></i></span>笃小球</a>
+  <nav aria-label="工作区"><a href="#home">表情</a><a href="#talk">对话</a><a href="#watch">视线</a><a href="#care">提醒</a><a href="#device">设备</a></nav>
+  <a id="link" href="#device"><i></i><span id="statusText">正在连接</span><svg viewBox="0 0 16 16"><path d="m6 4 4 4-4 4"/></svg></a>
+</header>
+<main>
+  <section class="stage" aria-label="桌宠预览">
+    <div class="float">
+      <div class="orb"><canvas id="screen" width="480" height="480" aria-label="拖动预览调整视线" tabindex="0"></canvas></div>
+      <div class="pedestal"></div>
+    </div>
+    <h1 id="curBig">开心</h1>
+    <div id="gazeText">拖动小球，改变视线</div>
+    <label class="brightness">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+      <input type="range" id="bright" min="5" max="100" value="100" aria-label="屏幕亮度"><output id="bv">100%</output>
+    </label>
+  </section>
+  <div class="glass">
+    <section id="home">
+      <div class="row"><h2>表情</h2><button class="text" data-action="next">下一个 <svg viewBox="0 0 20 20"><path d="M3 10h14m-6-6 6 6-6 6"/></svg></button></div>
+      <div id="exprGrid"></div>
+      <div class="line"></div>
+      <div class="row setting"><div class="symbol"><svg viewBox="0 0 24 24"><path d="M2 12Q12 -2 22 12Q12 26 2 12Z"/><circle cx="12" cy="12" r="3.4"/></svg></div><div><h3>纯眼睛模式</h3><small>隐藏嘴巴和腮红，扩大视线范围</small></div><input id="eyes" type="checkbox" role="switch" aria-label="纯眼睛模式"></div>
+      <div class="row setting"><div class="symbol"><svg viewBox="0 0 24 24"><path d="M21 12Q15 3 7 11L3 7V17L7 13Q15 21 21 12Z"/><path d="M16 11v.1M13 7Q10 12 13 17"/></svg></div><div><h3>鱼缸</h3><small>切换到动态场景</small></div><input id="fish" type="checkbox" role="switch" aria-label="鱼缸"></div>
+      <div class="row setting"><div class="symbol"><svg viewBox="0 0 24 24"><path d="M2 13q10 10 20 0M7 16l-2 3m12-3 2 3M12 17v4M16 4h6m-3-3v6"/></svg></div><div><h3>自然动作</h3><small>空闲时偶尔眨眼、看看四周</small></div><input id="life" type="checkbox" role="switch" aria-label="自然动作"></div>
+    </section>
+    <section id="talk" hidden>
+      <div class="row"><h2>对话</h2><button class="text" id="editVoice" aria-expanded="false" aria-controls="voiceSettings">配置 API</button></div>
+      <form id="voiceSettings" hidden autocomplete="off">
+        <p>使用兼容 Chat Completions 的云端服务。请核对服务商域名，再粘贴密钥。</p>
+        <label>API 根地址<input id="vbase" type="url" placeholder="https://…/v1" required spellcheck="false"></label>
+        <div class="pair"><label>对话模型<input id="vmodel" required placeholder="模型名"></label>
+        <label>API Key<input id="vkey" type="password" autocomplete="new-password" placeholder="在这里粘贴"></label></div>
+        <div class="pair"><label>唤醒词<input id="vwake" maxlength="24" placeholder="笃小球"></label>
+        <label>说话风格<input id="vprompt" maxlength="512" placeholder="可选，如简短活泼"></label></div>
+        <details><summary>语音服务与语速</summary>
+          <p>默认用浏览器听写和朗读，可能使用浏览器厂商的在线服务。填写下方模型后，录音或回复会发给同一 API 服务商。</p>
+          <label>语音转文字模型<input id="vstt" placeholder="可选 · audio/transcriptions"></label>
+          <div class="pair"><label>文字转语音模型<input id="vtts" placeholder="可选 · audio/speech"></label>
+          <label>音色名<input id="vvoice" placeholder="使用语音模型时必填"></label></div>
+          <label class="row">朗读速度<input id="vspeed" type="range" min="0.7" max="1.5" value="1" step=".1"><output id="speedValue">1×</output></label>
+        </details>
+        <label class="row">记住配置 · Windows 账户加密<input type="checkbox" role="switch" id="vremember"></label>
+        <p>默认仅本次后台运行有效。密钥不会回显，请勿发送给别人。</p>
+        <div class="row"><button type="button" class="text" id="forgetVoice">清除配置</button><button class="primary" id="saveVoice">应用配置</button></div>
+      </form>
+      <div id="voiceRoom">
+        <div id="voiceFeed" role="log" aria-label="本页对话记录" aria-live="polite"></div>
+        <div class="row" id="transcript"><span id="talkState" role="status"></span><button class="text" id="clearTalk">清空</button></div>
+        <form id="askForm"><input id="question" placeholder="写下想说的话…" aria-label="问题" autocomplete="off" maxlength="2000">
+          <button class="primary" id="sendQuestion" aria-label="发送"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+        </form>
+        <div class="row" id="micRow">
+          <button id="micBtn" class="primary"><svg viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10a7 7 0 0 0 14 0m-7 7v5m-4 0h8"/></svg><span id="micText">说一句</span></button>
+          <button id="loopBtn">连续唤醒</button><button class="text" id="stopTalk" hidden>停止</button>
+          <label>朗读<input type="checkbox" role="switch" id="readAloud" checked></label>
+        </div>
+        <p id="wakeHelp"></p>
+      </div>
+      <p role="alert" id="voiceError"></p>
+    </section>
+    <section id="watch" hidden>
+      <div class="row"><h2>视线</h2><small id="owner"></small></div>
+      <div class="manual">
+        <div id="pad" tabindex="0" role="group" aria-label="使用方向键或拖动控制视线"><i id="knob"></i></div>
+        <div><h3 id="coords">X 0　Y 0</h3><p>拖动摇杆或按方向键</p><div class="actions"><button data-action="gaze/0/0">回正</button><button data-action="gaze/circle">转圈</button></div></div>
+      </div>
+      <div class="line"></div>
+      <label class="row"><h3>鼠标跟随</h3><input id="mouse" type="checkbox" role="switch"></label>
+      <label class="slider">跟随强度<input id="gain" type="range" min=".4" max="2" step=".1" value="1"><output>1.0</output></label>
+      <small id="mousePos"></small>
+      <div class="line"></div>
+      <div class="row"><h3>摄像头</h3><button id="devices" class="text">检测设备</button></div>
+      <select id="camSelect" aria-label="选择摄像头"><option value="0">默认摄像头</option></select>
+      <div id="video" hidden><img id="cam" alt="摄像头预览"><small id="frameInfo"></small></div>
+      <div class="actions"><button id="camBtn">开启摄像头</button><button id="trackBtn">开启人脸跟随</button><button id="photo" hidden>拍照</button></div>
+      <label class="slider">灵敏度<input id="sens" type="range" min=".3" max="2" step=".1" value="1"><output>1.0</output></label>
+      <small id="photoMsg"></small>
+    </section>
+    <section id="care" hidden>
+      <div class="row"><h2>提醒</h2><button id="notify" class="text">开启桌面通知</button></div>
+      <div id="reminders"></div>
+      <small>电脑服务运行时计时。提醒持续 15 秒，随后恢复之前的画面。</small>
+    </section>
+    <section id="device" hidden>
+      <div class="row"><h2>设备</h2><span id="mode"></span></div>
+      <p id="deviceName"></p>
+      <div class="actions"><button id="connBle">蓝牙</button><button id="connSerial">USB 串口</button><button id="connToggle" class="primary">重新连接</button></div>
+      <label class="row setting"><div><h3>自动重连</h3><small>主动断开后暂停，方便手机接管</small></div><input id="autoReconnect" type="checkbox" role="switch"></label>
+      <p id="err"></p>
+      <div class="line"></div>
+      <div class="row"><h3>任务状态灯</h3><span id="agentNow"></span></div>
+      <p id="agentLabel"></p>
+      <div class="line"></div>
+      <div class="row"><h3>固件升级</h3><span id="otaStatusText">空闲</span></div>
+      <p>选择 DeskPetFirmware.ino.bin，升级完成前请保持供电。</p>
+      <input id="otaFile" type="file" accept=".bin" aria-label="应用固件">
+      <div class="actions"><button id="otaUploadBtn">上传固件</button><button class="primary" id="otaStartBtn" disabled>开始升级</button><button id="otaCancelBtn" hidden>取消</button></div>
+      <p id="otaFileInfo"></p><progress id="otaBar" max="100" value="0"></progress><small id="otaMsg"></small>
+    </section>
+  </div>
+</main>
+<footer><a href="#device"><span id="agentDot"></span>WorkBuddy <b id="agentChipText">待机</b></a><a href="#care" id="careInfo">提醒已关闭</a></footer>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>if(location.protocol==='file:')document.body.textContent='请先运行「一键启动桌宠」，然后打开 http://127.0.0.1:8000';</script>
+</body>
+</html>

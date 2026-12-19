@@ -1,0 +1,11 @@
+{
+  "name": "deskpet-artwork",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "generate": "node generate.cjs"
+  },
+  "dependencies": {
+    "@resvg/resvg-js": "2.6.2"
+  }
+}
